@@ -1,6 +1,6 @@
 import numpy as np
 
-from src.robotics_toolbox.core.se3 import SE3
+from robotics_toolbox.core.se3 import SE3
 from semestral.planner.global_planner import GlobalPlanner
 from semestral.perception.motion_model import MotionModel
 
@@ -39,25 +39,31 @@ class LocalPlanner:
         waypoints : list of waypoints in form (time, pose)
         """
 
-        curr_progress = self.global_planner.progress
         waypoints = []
 
+        s0 = self.global_planner.progress
+        length = self.global_planner.path.total_length
+
+        if s0 >= length:
+            return []
+
+        t_end = (length - s0) / self.max_speed
+
         for step in range(self.n_steps + 1):
-            if step * self.dt > self.horizon:
+            t = min(step * self.dt, t_end)
+            if t > self.horizon + 1e-12:
                 break
 
-            if curr_progress >= self.global_planner.path.total_length:
-                break
-
+            curr_progress = min(s0 + self.max_speed * t, length)
             curr_pose = self.global_planner.path.get_pose(curr_progress)
 
-            timestamp = start_time + step * self.dt
-            maze_pose = self.motion_model.predict(timestamp)
+            maze_pose = self.motion_model.predict(start_time + t)
 
             target_pose = maze_pose * curr_pose
 
-            waypoints.append((step * self.dt, target_pose))
-            curr_progress += self.max_speed * self.dt
-            curr_progress = min(curr_progress, self.global_planner.path.total_length)
+            waypoints.append((t, target_pose))
+
+            if t >= t_end:
+                break
 
         return waypoints

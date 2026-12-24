@@ -17,7 +17,7 @@ class MotionModel:
             self,
             timestamps : np.ndarray,
             poses : list[SE3]
-    ) -> None:
+    ) -> bool:
         """
         Estimates mazes motion by camera
 
@@ -29,10 +29,10 @@ class MotionModel:
         n_p = len(poses)
 
         if n_t != n_p :
-            raise ValueError("Timestamps size and poses size are not equal")
+            return False
 
         if n_t < 3:
-            raise ValueError("Too small sample")
+            return False
 
         self.t0 = timestamps[0] # starting point of motion
 
@@ -66,7 +66,7 @@ class MotionModel:
             self.offset = np.zeros(2)
 
             self.fitted = True
-            return
+            return True
 
         A_xy = np.zeros((2 * n_p, 4))
         b_xy = np.zeros(2 * n_p)
@@ -87,6 +87,7 @@ class MotionModel:
         self.offset = params[2:]
 
         self.fitted = True
+        return True
 
 
     def predict(self, timestamp : float) -> SE3:

@@ -15,8 +15,8 @@ class Robot:
         self.driver = driver
 
         self.flange_to_hoop =SE3(
-            translation = np.array([0.0, 0.0, 0.035]),
-            rotation = SO3.ry(np.pi/2)
+            translation = np.array([-0.135, 0.0, 0.0]),
+            rotation = SO3()
         )
         self.base = np.zeros(3)
 
@@ -26,17 +26,25 @@ class Robot:
         """
         return self.driver.get_q()
 
-    def get_flange_pose(self) -> SE3:
+    def get_flange_pose(self, q : np.ndarray | None = None) -> SE3:
         """
         Forward kinematics solution
         """
-        return SE3.from_homogeneous(self.driver.fk(self.get_q()))
+        if q is None: # ! for tests
+            cfg = self.get_q()
+        else:
+            cfg = q
+        return SE3.from_homogeneous(self.driver.fk(cfg))
     
-    def get_hoop_pose(self) -> SE3:
+    def get_hoop_pose(self, q : np.ndarray | None = None) -> SE3:
         """
         Get pose of the instruments center
         """
-        return self.get_flange_pose() * self.flange_to_hoop 
+        if q is None: # ! for tests
+            cfg = self.get_q()
+        else:
+            cfg = q
+        return self.get_flange_pose(cfg) * self.flange_to_hoop 
 
     def orient_hoop(self, hoop_pose : SE3):
         """
@@ -97,3 +105,6 @@ class Robot:
 
     def wait(self) -> None:
         self.driver.wait_for_motion_stop()
+
+    def in_limits(self, q: np.ndarray) -> bool:
+        return self.driver.in_limits(q)

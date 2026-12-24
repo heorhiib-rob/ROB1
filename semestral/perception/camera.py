@@ -1,20 +1,28 @@
-#from ctu_crs import CRS93
+from ctu_crs import CRS93, CRS97
 import cv2
 import numpy as np
+import time
 
-from se3 import SE3
-from so3 import SO3
+from threading import Thread, Lock, Event
+from collections import deque
+
+from robotics_toolbox.core.se3 import SE3
+from robotics_toolbox.core.so3 import SO3
 
 
 class Camera:
 
     def __init__(
         self,
-        robot,
-        homography_path="calibration_dataset/homography.npy",
-        marker_positions=None,
-        maze_z=0.1
+        robot : CRS97 | CRS93,
+        homography_path = "calibration_dataset/homography.npy",
+        marker_positions = None,
+        maze_z = 0.1,
+        frequency : float = 20.0
     ):
+        if frequency <= 0:
+            raise ValueError("Frequency must be positive")
+
         self.robot = robot
         self.homography = np.load(homography_path)
 
@@ -26,6 +34,18 @@ class Camera:
 
         # Constant maze height in Robot frame
         self.maze_z = maze_z
+
+        # Buffer
+        self.buffer_duration = 5.0
+        self.buffer : deque[tuple[float, SE3]] = deque()
+
+        # Thread
+        self._thread : Thread | None = None
+        self._stop_event = Event()
+        self._buffer_lock = Lock()
+        self._worker_error: Exception | None = None
+
+        self.update_period = 1.0 / frequency
 
     def get_img(self):
         return self.robot.grab_image()
@@ -39,6 +59,9 @@ class Camera:
 
         if img is None:
             img = self.get_img()
+
+            if img is None :
+                return
 
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
@@ -116,6 +139,9 @@ class Camera:
             None: if both markers are not detected.
         """
 
+        if img is None:
+            return
+
         markers, _ = self.detect_aruco(
             img=img,
             expected_ids=[1, 2]
@@ -132,6 +158,9 @@ class Camera:
         p1_robot = self.convert_point(markers[1]["center"])
         p2_robot = self.convert_point(markers[2]["center"])
 
+        center_maze = (p1_maze + p2_maze) / 2
+        center_robot = (p1_robot + p2_robot) / 2
+
         # Direction vectors between markers
         v_maze = p2_maze - p1_maze
         v_robot = p2_robot - p1_robot
@@ -142,41 +171,25 @@ class Camera:
 
         theta = angle_robot - angle_maze
 
-        rotation = SO3.exp(
-            np.array([0.0, 0.0, theta])
-        )
+        rotation = SO3.rz(theta)
 
         # Calculate translation
-        p1_maze_3d = np.array([
-            p1_maze[0],
-            p1_maze[1],
-            0.0
-        ])
 
-        p1_robot_3d = np.array([
-            p1_robot[0],
-            p1_robot[1],
+        translation_xy = (
+            center_robot -
+            rotation.rot[:2, :2] @ center_maze
+        )
+
+        translation = np.array([
+            translation_xy[0],
+            translation_xy[1],
             self.maze_z
         ])
 
-        translation = (
-            p1_robot_3d - rotation.act(p1_maze_3d)
-        )
-        
-        res = SE3(
+        return SE3(
             translation=translation,
             rotation=rotation
         )
-
-        temp = SE3(
-            rotation = SO3(np.array([
-                [1,0,0],
-                [0,1,0],
-                [0,0,1]
-            ]))
-        )
-
-        return res * temp
 
     def validate_markers(self, markers):
 
@@ -201,6 +214,105 @@ class Camera:
         print("Distance error:", error * 1000, "mm")
 
         return error < 0.02
+
+    # * Buffer methods
+    def update(self) -> bool:
+        img = self.get_img()
+        if img is None:
+            return False
+        
+        timestamp = time.perf_counter()
+
+        transform = self.get_maze_transformation(img)
+        if transform is None :
+            return False
+
+        with self._buffer_lock:
+            self.buffer.append((
+                timestamp,
+                transform
+            ))
+
+            while self.buffer and (timestamp - self.buffer[0][0] > self.buffer_duration):
+                self.buffer.popleft()
+
+        return True
+
+    def get_measurements(self) -> tuple[np.ndarray, list[SE3]]:
+        with self._buffer_lock:
+            measurments = list(self.buffer)
+
+        timestamps = np.array([
+            timestamp for timestamp, pose in measurments
+        ])
+
+        poses = [
+            pose for timestamp, pose in measurments
+        ]
+
+        return timestamps, poses
+
+    def buffer_ready(self, min_duration : float = 2.0) -> bool:
+        with self._buffer_lock:
+            if len(self.buffer) < 3:
+                return False
+
+            duration = self.buffer[-1][0] - self.buffer[0][0]
+            
+            return  duration >= min_duration
+
+    def is_fresh(self, max_age: float = 0.15) -> bool:
+        with self._buffer_lock:
+            if not self.buffer:
+                return False
+
+            age = time.perf_counter() - self.buffer[-1][0]
+
+            return age <= max_age
+
+    # Thread
+    def _worker(self) -> None:
+        try:
+            while not self._stop_event.is_set():
+                start = time.perf_counter()
+                self.update()
+
+                elapsed = time.perf_counter() - start
+                remaining = max(0.0, self.update_period - elapsed)
+
+                self._stop_event.wait(remaining)
+
+        except Exception as e:
+            self._worker_error = e
+            self._stop_event.set()
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+
+        with self._buffer_lock:
+            self.buffer.clear()
+        self._stop_event.clear()
+
+        self._thread = Thread(
+            target=self._worker
+        )
+
+        self._worker_error = None
+
+        self._thread.start()
+
+    def stop(self) -> None:
+        if self._thread is None:
+            return 
+        
+        self._stop_event.set()
+        self._thread.join()
+        self._thread = None
+
+    def check_health(self) -> None:
+        if self._worker_error is not None:
+            raise RuntimeError("Camera worker failed") from self._worker_error
 
 if __name__ == "__main__":
 

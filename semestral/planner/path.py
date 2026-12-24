@@ -1,7 +1,7 @@
 import numpy as np
 
 from semestral.planner.trajectory import Trajectory
-from src.robotics_toolbox.core.se3 import SE3
+from robotics_toolbox.core.se3 import SE3
 
 class Path :
     def __init__(self, segments : list[Trajectory]):

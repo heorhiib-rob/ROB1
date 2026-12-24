@@ -2,7 +2,7 @@ import numpy as np
 
 from semestral.planner.trajectory import Trajectory
 from semestral.planner.path import Path
-from src.robotics_toolbox.core.se3 import SE3
+from robotics_toolbox.core.se3 import SE3
 
 class GlobalPlanner:
     def __init__(self, segmets : list[Trajectory]) -> None:
