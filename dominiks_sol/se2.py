@@ -13,7 +13,7 @@ import copy
 import numpy as np
 from numpy.typing import ArrayLike
 
-import SO2
+from so2 import SO2
 
 
 class SE2:
@@ -44,26 +44,22 @@ class SE2:
     def __mul__(self, other: SE2) -> SE2:
         """Compose two transformation, i.e., self * other"""
         # todo: HW01: implement composition of two transformation.
-        res = SE2()
-        res.rotation = self.rotation * other.rotation
-        res.translation = self.rotation.act(other.translation) + self.translation
-        return res
+        rot = self.rotation * other.rotation
+        trans = self.rotation.act(other.translation) + self.translation
+        return SE2(translation=trans, rotation=rot)
 
     def inverse(self) -> SE2:
         """Compute inverse of the transformation. Do not use np.linalg.inv."""
         # todo: HW1 implement inverse
-        res = SE2()
-        res.rotation = self.rotation.inverse()
-        res.translation = - res.rotation.act(self.translation)
-        return res
+        rotation = self.rotation.inverse()
+        translation = -self.rotation.inverse().act(self.translation)
+        return SE2(translation=translation, rotation=rotation)
 
     def act(self, vector: ArrayLike) -> np.ndarray:
         """Transform given 2D vector by this SE2 transformation."""
         v = np.asarray(vector)
-        assert v.shape == (2,)
-        # todo: HW1 implement transformation of a given vector
-        v = self.rotation.act(v) + self.translation
-        return v
+        assert v.shape == (2,)        
+        return self.rotation.act(v) + self.translation
 
     def set_from(self, other: SE2):
         """Copy the properties into current instance."""

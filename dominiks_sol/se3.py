@@ -15,7 +15,7 @@ from so3 import SO3
 
 
 class SE3:
-    """Transformation in 3D that is composed of rotation and translation."""
+    """Transformation in 2D that is composed of rotation and translation."""
 
     def __init__(
         self, translation: ArrayLike | None = None, rotation: SO3 | None = None
@@ -30,27 +30,24 @@ class SE3:
 
     def __mul__(self, other: SE3) -> SE3:
         """Compose two transformation, i.e., self * other"""
-        # DONE: HW01: implement composition of two transformation.
-        res = SE3()
-        res.rotation = self.rotation * other.rotation
-        res.translation = self.rotation.act(other.translation) + self.translation
-        return res
+        # todo: HW01: implement composition of two transformation.
+        rot = self.rotation * other.rotation
+        trans = self.rotation.act(other.translation) + self.translation
+        return SE3(translation=trans, rotation=rot)
 
     def inverse(self) -> SE3:
         """Compute inverse of the transformation"""
-        # DONE: HW1 implement inverse
-        res = SE3()
-        res.rotation = self.rotation.inverse()
-        res.translation = -res.rotation.act(self.translation)
-        return res
-
+        # todo: HW1 implement inverse
+        rotation = self.rotation.inverse()
+        translation = -self.rotation.inverse().act(self.translation)
+        return SE3(translation=translation, rotation=rotation)
+    
     def act(self, vector: ArrayLike) -> np.ndarray:
         """Rotate given 3D vector by this transformation."""
         v = np.asarray(vector)
         assert v.shape == (3,)
-        # DONE: HW1 implement transformation of a given vector
-        v = self.rotation.act(v) + self.translation
-        return v
+        # todo: HW1 implement transformation of a given vector
+        return self.rotation.act(v) + self.translation
 
     def set_from(self, other: SE3):
         """Copy the properties into current instance."""

@@ -1,0 +1,47 @@
+import numpy as np
+
+from semestral.planner.trajectory import Trajectory
+from semestral.planner.path import Path
+from src.robotics_toolbox.core.se3 import SE3
+
+class GlobalPlanner:
+    def __init__(self, segmets : list[Trajectory]) -> None:
+        tr = [s.reverse() for s in reversed(segmets)]
+        self.path = Path(tr)
+
+        self.progress = 0.0
+
+        self.search_back = .02
+        self.search_forward = .05
+        self.endpoint_tol = .001
+
+    def update_progress(self, hoop_pose_maze : SE3) -> None:
+        """
+        Updates current progress
+
+        params : 
+        hoop_pose_maze : hoop pose in maze coords
+        """
+
+        s_min = self.progress - self.search_back
+        s_max = self.progress + self.search_forward
+
+        new_p = self.path.inverse(hoop_pose_maze, s_min, s_max)
+        self.progress = new_p
+
+    def get_remaining_length(self) -> float:
+        return self.path.total_length - self.progress
+
+    def get_next_boundary(self) -> float:
+        idx = np.searchsorted(
+            self.path.cumulative_lengths,
+            self.progress,
+            side="right")
+        idx = min(idx, len(self.path.cumulative_lengths) - 1) 
+        return self.path.cumulative_lengths[idx]
+
+    def is_finished(self) -> bool:
+        return self.get_remaining_length() <= self.endpoint_tol
+
+    def reset(self) -> None:
+        self.progress = 0.0

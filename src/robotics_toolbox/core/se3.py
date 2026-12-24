@@ -64,6 +64,13 @@ class SE3:
         h[:3, 3] = self.translation
         return h
 
+    @classmethod
+    def from_homogeneous(cls, t : np.ndarray) -> SE3:
+        return cls(
+            t[:3,3],
+            SO3(t[:3,:3])
+        )
+
     def __eq__(self, other: SE3) -> bool:
         """Returns true if two transformations are almost equal."""
         return (

@@ -1,0 +1,151 @@
+import numpy as np
+
+from semestral.planner.trajectory import Trajectory
+from src.robotics_toolbox.core.se3 import SE3
+
+class Path :
+    def __init__(self, segments : list[Trajectory]):
+
+        if len(segments) == 0:
+            raise ValueError("Path has contain at least 1 segment")
+
+        self.path = list(segments)
+        self.lengths = np.array([s.length() for s in self.path])
+
+        if np.any(self.lengths <= 1e-9):
+            raise ValueError("Path contains a zero-length segment")
+
+        self.cumulative_lengths = np.concatenate(
+            ([0.0], np.cumsum(self.lengths))
+        )
+        self.total_length = self.cumulative_lengths[-1]
+
+        self._check_continuity()
+
+    def _find_segment(self, s : float) -> tuple[int, float]:
+        """
+        Returns index of segment and ints local parametr
+
+        params : 
+        s : global distance from the maze start [m]
+
+        returns :
+        idx : index of current segment 
+        t : local parametr
+        """
+
+        dist = np.clip(s, 0, self.total_length)
+        idx = np.searchsorted(
+            self.cumulative_lengths,
+            dist,
+            side="right"
+        ) - 1
+
+        idx = min(idx, len(self.path) - 1) 
+        
+        t = (dist - self.cumulative_lengths[idx]) / self.lengths[idx] 
+        return int(idx), float(np.clip(t, 0.0, 1.0))
+
+    def get_pose(self, s : float) -> SE3:
+        """
+        Returns pose at distance s along the path
+
+        params : 
+        s : distance from the path start [m]
+        
+        returns :
+        pose : next pose of the path R^3
+        """
+
+        idx, t = self._find_segment(s)
+        return self.path[idx].get_pose(t)
+
+    def get_position(self, s : float) -> np.ndarray:
+        idx, t = self._find_segment(s)
+        return self.path[idx].get_position(t)
+
+    def get_derivative(self, s : float) -> np.ndarray:
+        """
+        dp/ds = 1/L_i * dr/dt
+        """
+        idx, t = self._find_segment(s)
+        v = self.path[idx].get_derivative(t)
+        l = self.lengths[idx]
+
+        return 1/l * v
+
+    def get_second_derivative(self, s : float) -> np.ndarray:
+        idx, t = self._find_segment(s)
+        a = self.path[idx].get_second_derivative(t)
+        l = self.lengths[idx]
+
+        return 1/(l**2) * a
+
+    def get_curvature(self, s : float) -> float:
+        idx, t = self._find_segment(s)
+        return self.path[idx].get_curvature(t)
+
+    def get_tangent(self, s : float) -> np.ndarray:
+        return self.get_derivative(s)
+
+    def inverse(
+            self, 
+            flange_pose : SE3,
+            s_min : float = 0.0,
+            s_max : float | None = None
+            ) -> float:
+        p = flange_pose.translation
+
+        if s_max is None :
+            s_max = self.total_length
+
+        s_min = max(0.0, s_min)
+        s_max = min(self.total_length, s_max)
+
+        if s_max is not None and s_max < s_min:
+            raise ValueError("Invalid search interval")
+
+        best_error = float("inf")
+        best_s = None
+
+        for idx, segment in enumerate(self.path):
+            start = self.cumulative_lengths[idx]
+            end = self.cumulative_lengths[idx + 1]
+
+            lower = max(start, s_min)
+            upper = min(end, s_max)
+
+            if lower > upper:
+                continue
+
+            
+            t_min = (lower - start) / self.lengths[idx]
+            t_max = (upper - start) / self.lengths[idx] 
+
+            t = segment.inverse(flange_pose)
+            t = np.clip(t, t_min, t_max)
+
+            position = segment.get_position(t)
+
+            error = np.linalg.norm(position - p)    
+
+            if error < best_error :
+                best_error = error
+                best_s = (self.cumulative_lengths[idx] + 
+                    t * self.lengths[idx])
+
+        if best_s is None:
+            raise ValueError("No matching segment found")
+
+        return float(best_s)
+
+    def _check_continuity(self, tol: float = 1e-6) -> None:
+        for first, second in zip(self.path, self.path[1:]):
+            p_end = first.get_position(1.0)
+            p_start = second.get_position(0.0)
+
+            error = np.linalg.norm(p_end - p_start)
+
+            if error > tol:
+                raise ValueError("Discontinuous path") 
+ 

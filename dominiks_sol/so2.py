@@ -22,13 +22,10 @@ class SO2:
         variables can be stored inside the class."""
         super().__init__()
         # todo HW01: implement computation of rotation matrix from the given angle
-        self.rot: np.ndarray = np.zeros((2, 2))
-        s = np.sin(angle)
         c = np.cos(angle)
-        self.rot = np.array(
-            [[c, -s],
-             [s, c]]
-        )
+        s = np.sin(angle)
+        self.rot = np.array([[c, -s],[s, c]])
+        #self.rot: np.ndarray = np.zeros((2, 2))
 
     def __mul__(self, other: SO2) -> SO2:
         """Compose two rotations, i.e., self * other"""
@@ -41,14 +38,15 @@ class SO2:
     def angle(self) -> float:
         """Return angle [rad] from the internal rotation matrix representation."""
         # todo: HW01: implement computation of the angle from rotation matrix self.rot.
-        return np.arctan2(self.rot[1,0], self.rot[0,0])
+        angle = np.arctan2(self.rot[1, 0], self.rot[0, 0])
+        return angle
 
     def inverse(self) -> SO2:
         """Return inverse of the transformation. Do not change internal property of the
         object."""
         # todo: HW01: implement inverse, do not use np.linalg.inverse()
         res = SO2()
-        res.rot = self.rot.T
+        res.rot = self.rot.T.copy()
         return res
 
     def act(self, vector: ArrayLike) -> np.ndarray:

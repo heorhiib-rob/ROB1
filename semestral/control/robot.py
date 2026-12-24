@@ -1,0 +1,99 @@
+import numpy as np
+
+from robotics_toolbox.core.se3 import SE3
+from robotics_toolbox.core.so3 import SO3
+from ctu_crs import CRS93, CRS97
+
+class Robot:
+    """
+    A wrapper class for CRS93 and CRS97 drivers
+    """
+    def __init__(self, driver : CRS97 | CRS93 | None = None):
+        if driver is None:
+            raise ValueError("No driver")
+        
+        self.driver = driver
+
+        self.flange_to_hoop =SE3(
+            translation = np.array([0.0, 0.0, 0.035]),
+            rotation = SO3.ry(np.pi/2)
+        )
+        self.base = np.zeros(3)
+
+    def get_q(self) -> np.ndarray:
+        """
+        Get current joint configuration
+        """
+        return self.driver.get_q()
+
+    def get_flange_pose(self) -> SE3:
+        """
+        Forward kinematics solution
+        """
+        return SE3.from_homogeneous(self.driver.fk(self.get_q()))
+    
+    def get_hoop_pose(self) -> SE3:
+        """
+        Get pose of the instruments center
+        """
+        return self.get_flange_pose() * self.flange_to_hoop 
+
+    def orient_hoop(self, hoop_pose : SE3):
+        """
+        Orient the hoop attachment towards the robot base
+        while preserving the hoop position and normal.
+        """
+
+        normal = hoop_pose.rotation.rot[:, 2]
+        d = self.base - hoop_pose.translation 
+
+        # projection on the instruments x axis
+        x = d - (d @ normal) * normal
+
+        if np.linalg.norm(x) < 1e-9:
+            x = hoop_pose.rotation.rot[:, 0] # d is parallel to x
+
+        # orientation of the instrument
+        x = x / np.linalg.norm(x)
+
+        y = np.cross(normal, x)
+
+        R = np.column_stack([x, y, normal])
+
+        return SE3(
+            hoop_pose.translation,
+            SO3(R)
+        )
+    def solve_ik(
+            self, 
+            hoop_pose : SE3,
+            q_ref : np.ndarray
+            ) -> np.ndarray: 
+
+        hoop_pose = self.orient_hoop(hoop_pose)
+        
+        flange_pose = hoop_pose * self.flange_to_hoop.inverse()
+        solutions = self.driver.ik(flange_pose.homogeneous())
+
+        best_sol = None
+        best_err = float("inf")
+        for sol in solutions:
+            if not self.driver.in_limits(sol):
+                continue
+
+            err = np.linalg.norm(q_ref - sol)
+
+            if err < best_err:
+                best_err = err
+                best_sol = sol
+
+        if best_sol is None:
+            raise ValueError("No IK solutions")
+
+        return best_sol
+
+    def move_to_q(self, q : np.ndarray) -> None:
+        self.driver.move_to_q(q)
+
+    def wait(self) -> None:
+        self.driver.wait_for_motion_stop()
