@@ -1,6 +1,48 @@
 import numpy as np
+from ctu_crs import CRS97
 
 from .calibration import *
-from .control import *
-from .perception import *
-from .planner import *
+from .control import Robot, Executor
+from .perception import Camera, MotionModel
+from .planner import LocalPlanner, GlobalPlanner 
+from .planner.mazes import TRAJECTORIES
+
+def main(maze_name : str = "A") -> None:
+    if maze_name not in TRAJECTORIES:
+        raise ValueError("Unknown maze")
+
+    segments = TRAJECTORIES[maze_name]
+
+    driver = CRS97()
+
+    try:
+        driver.initialize(home=False)
+        driver.soft_home()
+
+        robot = Robot(driver)
+        camera = Camera(driver)
+        motion_model = MotionModel()
+
+        global_planner = GlobalPlanner(segments)
+        local_planner = LocalPlanner(
+            global_planner,
+            motion_model
+        )
+
+        executor = Executor(
+            robot,
+            global_planner,
+            local_planner,
+            motion_model,
+            camera
+        )
+
+        input("[READY] Press enter to start sequence ...")
+
+        executor.execute()
+
+    finally:
+        driver.close()
+
+if __name__ == "__main__":
+    main()
