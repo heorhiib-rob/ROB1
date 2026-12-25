@@ -1,4 +1,4 @@
-from semestral.planner.trajectory import *
+from semestral.planner.trajectory import *  
 
 tr1 :list[Trajectory] = [
     Line.from_t(
@@ -15,28 +15,28 @@ tr2 : list[Trajectory] = [
     
     Line.from_t(
         np.array([0.0, 0.0, 0.08]),
-        np.array([0.07, 0.0, 0.15])
+        np.array([0.0, -0.07, 0.15])
         ),
 
     Line.from_t(
-        np.array([0.07, 0.0, 0.15]),
-        np.array([0.07, 0.0, 0.2])
+        np.array([0.0, -0.07, 0.15]),
+        np.array([0.0, -0.07, 0.2])
         )
 ]
 
 tr3 : list[Trajectory] = [
     Line.from_t(
-        np.array([0.0, 0.0, 0.0]),
+        np.array([0.0, 0.0, 0.02]),
         np.array([0.0, 0.0, 0.05])
         ),
     
     Line.from_t(
         np.array([0.0, 0.0, 0.05]),
-        np.array([-0.05, 0.0, 0.1])
+        np.array([0.0, 0.05, 0.1])
         ),
 
     Line.from_t(
-        np.array([-0.05, 0.0, 0.1]),
+        np.array([0.0, 0.05, 0.1]),
         np.array([-0.05, 0.05, 0.15])
         ),
 

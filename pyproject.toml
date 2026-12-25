@@ -6,7 +6,7 @@ authors = [
     { name = "Vladimir Petrik", email = "vladimir.petrik@cvut.cz" },
 ]
 requires-python = ">=3.10,<3.13"
-readme = "README.rst"
+readme = "README.md"
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
 

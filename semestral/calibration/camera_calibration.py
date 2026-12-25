@@ -3,8 +3,8 @@ import json
 import cv2
 import numpy as np
 
-from se3 import SE3
-from so3 import SO3
+from robotics_toolbox.core.se3 import SE3
+from robotics_toolbox.core.so3 import SO3
 
 # ============================================================
 # Configuration

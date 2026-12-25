@@ -63,6 +63,11 @@ class Executor:
         joint_trajectory = []
 
         for timestamp, pose in waypoints:
+            print(
+                f"t={timestamp:.3f}"
+                f"p={pose.translation}"
+                f"normal={pose.rotation.rot[:, 2]}"
+            )
             cfg = self.robot.solve_ik(
                 pose,
                 q_ref
@@ -161,8 +166,11 @@ class Executor:
 
         start = time.perf_counter()
 
-        for _, cfg in trajectory:
-            self.robot.move_to_q(cfg)
+        for (t_prev, _), (t,cfg) in zip(trajectory, trajectory[1:]):
+            self.robot.move_to_q(
+                cfg,
+                min_time = t - t_prev
+            )
 
         self.robot.wait()
 
@@ -189,6 +197,10 @@ class Executor:
 
             delta = np.abs(cfg - q_prev)
             if np.any(delta > max_joint_step):
+                print(f"[Validation] Time : {timestamp}")
+                print(f"[Validation] Delta : {np.rad2deg(delta)}")
+                print(f"[Validation] Prev q : {q_prev}")
+                print(f"[Validation] Targ q : {cfg}")
                 return False
 
             if not np.isfinite(timestamp):
@@ -232,7 +244,7 @@ class Executor:
             self.camera.check_health()
 
             if not self.update_model():
-                raise RuntimeError("Motion model update failed")
+                print("[Motion Model] Could not update model")
             self.update_progress()
 
             if self.global_planner.is_finished():
@@ -251,6 +263,7 @@ class Executor:
             print(
                 f"[RUNTIME] Progress : "
                 f"{self.global_planner.progress:.4f} m | "
+                f"Planner duration : {trajectory[-1][0]}s"
                 f"Execution: {elapsed:.3f} s"
             )
 

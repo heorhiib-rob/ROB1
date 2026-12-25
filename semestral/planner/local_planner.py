@@ -9,9 +9,9 @@ class LocalPlanner:
             self,
             global_planner : GlobalPlanner,
             motion_model : MotionModel,
-            max_speed : float = 0.02,
+            max_speed : float = 0.015,
             horizon : float = 1.0,
-            dt : float = 0.1
+            dt : float = 0.05
             ) -> None:
 
         self.global_planner = global_planner

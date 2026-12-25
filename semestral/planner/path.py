@@ -2,6 +2,7 @@ import numpy as np
 
 from semestral.planner.trajectory import Trajectory
 from robotics_toolbox.core.se3 import SE3
+from robotics_toolbox.core.so3 import SO3
 
 class Path :
     def __init__(self, segments : list[Trajectory]):
@@ -57,8 +58,39 @@ class Path :
         pose : next pose of the path R^3
         """
 
-        idx, t = self._find_segment(s)
-        return self.path[idx].get_pose(t)
+        position = self.get_position(s)
+        normal = self.get_smooth_tangent(s, 0.015)
+
+        z = normal
+        up = np.array([0.0,0.0,1.0])
+
+        if abs(z@up) > 0.99:
+            up = np.array([0.0,1.0,0.0])
+        
+        x = np.cross(up, z)
+        x /= np.linalg.norm(x)
+
+        y = np.cross(z, x)
+
+        R = np.column_stack([x, y, z])
+
+        res = SE3(
+            translation=position,
+            rotation = SO3(R)
+        )
+
+        return res
+
+    def get_smooth_tangent(self, s : float, eps : float) -> np.ndarray:
+        p_before = self.get_position(s-eps)
+        p_after = self.get_position(s+eps)
+
+        v = p_after - p_before
+        norm = np.linalg.norm(v)
+        if norm < 1e-6:
+            norm = 1
+
+        return v / norm
 
     def get_position(self, s : float) -> np.ndarray:
         idx, t = self._find_segment(s)

@@ -17,7 +17,7 @@ class Camera:
         robot : CRS97 | CRS93,
         homography_path = "calibration_dataset/homography.npy",
         marker_positions = None,
-        maze_z = 0.1,
+        maze_z = 0.08,
         frequency : float = 20.0
     ):
         if frequency <= 0:
@@ -219,12 +219,14 @@ class Camera:
     def update(self) -> bool:
         img = self.get_img()
         if img is None:
+            print("No image")
             return False
         
         timestamp = time.perf_counter()
 
         transform = self.get_maze_transformation(img)
         if transform is None :
+            print("No transform")
             return False
 
         with self._buffer_lock:
@@ -261,7 +263,7 @@ class Camera:
             
             return  duration >= min_duration
 
-    def is_fresh(self, max_age: float = 0.15) -> bool:
+    def is_fresh(self, max_age: float = 0.4) -> bool:
         with self._buffer_lock:
             if not self.buffer:
                 return False
@@ -279,7 +281,9 @@ class Camera:
 
                 elapsed = time.perf_counter() - start
                 remaining = max(0.0, self.update_period - elapsed)
-
+                print(f"[CAMERA] Update elapse : {elapsed}s")
+                with self._buffer_lock:
+                    print(f"Buffer len : {len(self.buffer)}")
                 self._stop_event.wait(remaining)
 
         except Exception as e:

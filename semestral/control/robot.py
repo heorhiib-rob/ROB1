@@ -100,8 +100,8 @@ class Robot:
 
         return best_sol
 
-    def move_to_q(self, q : np.ndarray) -> None:
-        self.driver.move_to_q(q)
+    def move_to_q(self, q : np.ndarray, min_time : float | None = None) -> None:
+        self.driver.move_to_q(q, min_time = min_time)
 
     def wait(self) -> None:
         self.driver.wait_for_motion_stop()

@@ -1,13 +1,13 @@
 import numpy as np
 from ctu_crs import CRS97
 
-from .calibration import *
+
 from .control import Robot, Executor
 from .perception import Camera, MotionModel
 from .planner import LocalPlanner, GlobalPlanner 
 from .planner.mazes import TRAJECTORIES
 
-def main(maze_name : str = "A") -> None:
+def main(maze_name : str = "C") -> None:
     if maze_name not in TRAJECTORIES:
         raise ValueError("Unknown maze")
 
@@ -40,6 +40,8 @@ def main(maze_name : str = "A") -> None:
         input("[READY] Press enter to start sequence ...")
 
         executor.execute()
+
+        print("Finished")
 
     finally:
         driver.close()
