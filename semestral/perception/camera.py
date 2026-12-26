@@ -139,6 +139,8 @@ class Camera:
             None: if both markers are not detected.
         """
 
+        # TODO : Change so we could use only 1 marker instead of 2 
+
         if img is None:
             return
 

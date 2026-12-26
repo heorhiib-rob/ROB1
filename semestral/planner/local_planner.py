@@ -4,6 +4,10 @@ from robotics_toolbox.core.se3 import SE3
 from semestral.planner.global_planner import GlobalPlanner
 from semestral.perception.motion_model import MotionModel
 
+"""
+TODO add command queue
+"""
+
 class LocalPlanner:
     def __init__(
             self,
@@ -31,7 +35,11 @@ class LocalPlanner:
 
         self.n_steps = int(np.ceil(horizon / dt))
 
-    def plan(self, start_time : float) -> list[tuple[float, SE3]]:
+    def plan(
+            self, 
+            start_time : float,
+            start_progress : float | None = None
+        ) -> list[tuple[float, SE3]]:
         """
         Main local planing method
 
@@ -41,16 +49,20 @@ class LocalPlanner:
 
         waypoints = []
 
-        s0 = self.global_planner.progress
+        s0 = start_progress if start_progress is not None else self.global_planner.progress
         length = self.global_planner.path.total_length
+
+        if s0 < 0:
+            raise ValueError("Progress must be non-negative")
 
         if s0 >= length:
             return []
 
         t_end = (length - s0) / self.max_speed
+        t_limit = min(t_end, self.horizon)
 
         for step in range(self.n_steps + 1):
-            t = min(step * self.dt, t_end)
+            t = min(step * self.dt, t_limit)
             if t > self.horizon + 1e-12:
                 break
 
@@ -63,7 +75,7 @@ class LocalPlanner:
 
             waypoints.append((t, target_pose))
 
-            if t >= t_end:
+            if t >= t_limit:
                 break
 
         return waypoints

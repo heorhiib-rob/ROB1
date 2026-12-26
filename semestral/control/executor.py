@@ -24,9 +24,18 @@ class Executor:
         self.motion_model = motion_model
         self.camera = camera
 
-        self.waypoint_q : deque[tuple[float, np.ndarray]] = deque()
+        # planned but not sent to driver [absolute timestamp, progress, cfg]
+        self.pending : deque[tuple[float, float, np.ndarray]] = deque()
+        # sent but not comfired on arrival [absolute timestamp, progress, cfg]
+        self.sent : deque[tuple[float, float, np.ndarray]] = deque()
+
+        self.sent_progress : float          = 0.0  # last sent progress
+        self.sent_end_time : float | None   = None # expected arrival time
+        self.sent_end_q : np.ndarray | None = None # configuration at the endpoint
+        self.sent_start_q : np.ndarray | None = None # starting point of local trajectory
 
     # * Updates
+
     def update_progress(self) -> None:
         hoop_pose = self.robot.get_hoop_pose()
         T_BM = self.motion_model.predict(time.perf_counter())
@@ -52,14 +61,19 @@ class Executor:
     # * Planning
 
     def plan_joint_trajectory(
-            self
+            self,
+            start_time : float | None = None,
+            start_progress : float | None = None,
+            q_ref : np.ndarray | None = None
         ) -> list[tuple[float, np.ndarray]]:
 
+        start_t = start_time if start_time is not None else time.perf_counter()
         waypoints = self.local_planner.plan(
-            time.perf_counter()
+            start_t,
+            start_progress
         )
 
-        q_ref = self.robot.get_q()
+        cfg_ref = self.robot.get_q() if q_ref is None else q_ref
         joint_trajectory = []
 
         for timestamp, pose in waypoints:
@@ -70,11 +84,11 @@ class Executor:
             )
             cfg = self.robot.solve_ik(
                 pose,
-                q_ref
+                cfg_ref
             )
 
             joint_trajectory.append((timestamp, cfg))
-            q_ref = cfg
+            cfg_ref = cfg
 
         return joint_trajectory
 
@@ -118,6 +132,121 @@ class Executor:
 
         return trajectory
 
+    # queues
+    def replan_pending(self) -> bool:
+        local_trajectory = self.plan_joint_trajectory(
+            start_time=self.sent_end_time,
+            start_progress=self.sent_progress,
+            q_ref=self.sent_end_q
+        )
+
+        if not self.validate_trajectory(
+            trajectory=local_trajectory,
+            q_ref=self.sent_end_q,
+            check_start=True
+        ):
+            return False
+
+        last_t = time.perf_counter() if self.sent_end_time is None else self.sent_end_time
+        new_pending : deque[tuple[float, float, np.ndarray]] = deque()
+        for t, cfg in local_trajectory[1:]:
+            timestamp = last_t + t
+
+            progress = min(
+                self.sent_progress + self.local_planner.max_speed * t,
+                self.global_planner.path.total_length
+            )
+
+            new_pending.append((timestamp, progress, cfg))
+
+        self.pending = new_pending
+
+        return True
+
+    def update_sent(self, max_error : float = 1e-3) -> None:
+        if len(self.sent) == 0:
+            return
+
+        if self.sent_start_q is None:
+            raise RuntimeError("Sent queue is not initialized")
+    
+        q_prev = self.sent_start_q        
+
+        q_acctual = self.robot.get_q()
+
+        best_idx = 0
+        best_err = float("inf")
+
+        for idx, (_, _, q_next) in enumerate(self.sent):
+            param, error = self.project_to_segment(
+                q_acctual,
+                q_prev,
+                q_next
+            )
+
+            if param >= 0.0 and param < 1.0: # inside the segment
+                if best_err > error:
+                    best_err = error
+                    best_idx = idx
+            
+            q_prev = q_next
+
+        if best_err > max_error:
+            return 
+
+        for _ in range(best_idx):
+            _, _, self.sent_start_q = self.sent.popleft()
+
+    @staticmethod
+    def project_to_segment(
+        q : np.ndarray, # to be projected
+        q_start : np.ndarray,
+        q_end : np.ndarray
+    ) -> tuple[float, float]:
+
+        if q_start.shape != q_end.shape or q_start.shape != q.shape:
+            raise ValueError("Configuration shape mismatch")
+        
+        d = q_end - q_start
+        len_sq = d @ d
+
+        if len_sq < 1e-12:
+            return -1, -1
+
+        proj_param = (q - q_start).T @ d / len_sq
+        proj_param = np.clip(proj_param, 0.0, 1.0)
+
+        q_proj = q_start + proj_param * d
+
+        error = np.linalg.norm(q_proj - q)
+
+        return float(proj_param), float(error)
+
+    def send_pending(self, max_sent : int = 4) -> None:
+        if len(self.sent) >= max_sent:
+            return
+
+        if self.sent_end_time is None:
+            raise RuntimeError("Sent queue is not initialized")
+
+        while self.pending and len(self.sent) < max_sent:
+            timestamp, progress, cfg = self.pending[0]
+
+            min_time = timestamp - self.sent_end_time
+
+            if min_time <= 0.0 or not np.isfinite(min_time):
+                raise ValueError("min time has to be positive finite number")
+            
+            self.robot.move_to_q(
+                cfg,
+                min_time = min_time
+            )
+
+            self.sent.append(self.pending.popleft())
+
+            self.sent_end_q = cfg
+            self.sent_end_time = timestamp
+            self.sent_progress = progress
 
     # * Executing
     def initialize(self) -> None:
@@ -180,12 +309,14 @@ class Executor:
     def validate_trajectory(
             self,
             trajectory : list[tuple[float, np.ndarray]],
-            max_joint_step : float = 0.1
+            max_joint_step : float = 0.1,
+            q_ref : np.ndarray | None = None, # last planned configuration
+            check_start : bool = False
         ) -> bool:
         if not trajectory:
             return False
         
-        q_prev = self.robot.get_q()
+        q_prev = self.robot.get_q() if q_ref is None else q_ref
         t_prev = -float("inf")
         for timestamp, cfg in trajectory:
             if cfg.shape != q_prev.shape:
@@ -194,6 +325,13 @@ class Executor:
                 return False
             if not self.robot.in_limits(cfg):
                 return False
+
+            if check_start and timestamp == 0.0:
+                if not np.allclose(cfg, q_prev, atol=1e-3, rtol=0.0):
+                    return False
+
+                t_prev = timestamp
+                continue
 
             delta = np.abs(cfg - q_prev)
             if np.any(delta > max_joint_step):
@@ -239,33 +377,54 @@ class Executor:
             raise ValueError("Entry trajectory out of bounds")
         self.execute_trajectory(entry_trajectory)
 
+        self.update_progress()
+
+        self.pending.clear()
+        self.sent.clear()
+
+        self.sent_end_q = self.robot.get_q()
+        self.sent_start_q = self.sent_end_q.copy()
+
+        self.sent_progress = self.global_planner.progress
+        self.sent_end_time = time.perf_counter()
+
+
+        if not self.replan_pending():
+            raise RuntimeError("Initial local planning failed")
+
+
         # Main loop
         while True:
             self.camera.check_health()
 
-            if not self.update_model():
-                print("[Motion Model] Could not update model")
+            self.update_sent()
             self.update_progress()
 
-            if self.global_planner.is_finished():
+            length = self.global_planner.path.total_length
+
+            if self.sent_progress >= length - 1e-12:
+                self.robot.wait()
+                self.update_progress()
+
+                if not self.global_planner.is_finished():
+                    raise RuntimeError("Robot did not reach the endpoint")
+
                 break
 
-            trajectory = self.plan_joint_trajectory()
+            model_utd = self.update_model()
+            
+            if not model_utd:
+                print("[Motion Model] Could not update model")
 
-            if not trajectory:
-                raise RuntimeError("Empty local trajectory")
+            if model_utd or not self.pending:
+                if not self.replan_pending():
+                    self.pending.clear()
+                    raise RuntimeError("Local replan failed")
 
-            if not self.validate_trajectory(trajectory):
-                raise ValueError("Local trajectory not in limits")
+            self.send_pending()
 
-            elapsed = self.execute_trajectory(trajectory)
-
-            print(
-                f"[RUNTIME] Progress : "
-                f"{self.global_planner.progress:.4f} m | "
-                f"Planner duration : {trajectory[-1][0]}s"
-                f"Execution: {elapsed:.3f} s"
-            )
+            time.sleep(0.01)
+            
 
     def execute(self) -> None:
         self.camera.start()
