@@ -34,6 +34,9 @@ class Executor:
         self.sent_end_q : np.ndarray | None = None # configuration at the endpoint
         self.sent_start_q : np.ndarray | None = None # starting point of local trajectory
 
+        #* motion  model
+        self.last_model_timestamp : float | None = None
+
     # * Updates
 
     def update_progress(self) -> None:
@@ -56,7 +59,15 @@ class Executor:
         if timestamps[-1] - timestamps[0] < 2.0:
             return False
 
-        return self.motion_model.fit(timestamps, poses)
+        if timestamps[-1] == self.last_model_timestamp:
+            return False
+
+        success = self.motion_model.fit(timestamps, poses)
+
+        if success:
+            self.last_model_timestamp = float(timestamps[-1])
+
+        return success 
 
     # * Planning
 
@@ -326,6 +337,12 @@ class Executor:
             if not self.robot.in_limits(cfg):
                 return False
 
+            if not np.isfinite(timestamp):
+                return False
+
+            if timestamp < 0 or timestamp <= t_prev:
+                return False
+
             if check_start and timestamp == 0.0:
                 if not np.allclose(cfg, q_prev, atol=1e-3, rtol=0.0):
                     return False
@@ -339,12 +356,6 @@ class Executor:
                 print(f"[Validation] Delta : {np.rad2deg(delta)}")
                 print(f"[Validation] Prev q : {q_prev}")
                 print(f"[Validation] Targ q : {cfg}")
-                return False
-
-            if not np.isfinite(timestamp):
-                return False
-
-            if timestamp < 0 or timestamp <= t_prev:
                 return False
             
             t_prev = timestamp

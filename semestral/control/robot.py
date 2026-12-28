@@ -72,16 +72,18 @@ class Robot:
             hoop_pose.translation,
             SO3(R)
         )
+  
     def solve_ik(
             self, 
             hoop_pose : SE3,
-            q_ref : np.ndarray
+            q_ref : np.ndarray,
+            orient: bool = True
             ) -> np.ndarray: 
 
-        hoop_pose = self.orient_hoop(hoop_pose)
+        if orient:
+            hoop_pose = self.orient_hoop(hoop_pose)
         
-        flange_pose = hoop_pose * self.flange_to_hoop.inverse()
-        solutions = self.driver.ik(flange_pose.homogeneous())
+        solutions = self.get_ik_candidates(hoop_pose)
 
         best_sol = None
         best_err = float("inf")
@@ -99,6 +101,28 @@ class Robot:
             raise ValueError("No IK solutions")
 
         return best_sol
+
+    def get_ik_candidates(
+            self,
+            hoop_pose : SE3
+    ) -> list[np.ndarray]:
+        flange_pose = hoop_pose * self.flange_to_hoop.inverse()
+
+        solutions = self.driver.ik(
+            flange_pose.homogeneous()
+        )
+
+        res = []
+        for sol in solutions:
+            if not np.all(np.isfinite(sol)):
+                continue
+
+            if not self.driver.in_limits(sol):
+                continue
+
+            res.append(sol)
+
+        return res
 
     def move_to_q(self, q : np.ndarray, min_time : float | None = None) -> None:
         self.driver.move_to_q(q, min_time = min_time)

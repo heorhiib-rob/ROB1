@@ -62,10 +62,7 @@ class Path :
         normal = self.get_smooth_tangent(s, 0.015)
 
         z = normal
-        up = np.array([0.0,0.0,1.0])
-
-        if abs(z@up) > 0.99:
-            up = np.array([0.0,1.0,0.0])
+        up = np.array([0.0, 1.0, 0.0])
         
         x = np.cross(up, z)
         x /= np.linalg.norm(x)
