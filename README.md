@@ -121,3 +121,14 @@ class Robot:
 
 ## End
 All of that will be tangled up together in main
+
+to start first 
+```bash
+source venv/bin/activate 
+```
+to activate virtual enviroment
+and then
+```bash
+python3 -m semestral.main
+```
+to start the sequence

@@ -98,7 +98,7 @@ def collect_calibration_dataset(
     output_dir="calibration_dataset",
     x_range=(0.55, 0.35),
     y_range=(-0.19, 0.18),
-    z=0.10,
+    z=0.08,
     step=0.04,
     target_rotation=None,
 ):

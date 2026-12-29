@@ -18,7 +18,8 @@ class Camera:
         homography_path = "calibration_dataset/homography.npy",
         marker_positions = None,
         maze_z = 0.08,
-        frequency : float = 20.0
+        frequency : float = 20.0,
+        dictionary_type=cv2.aruco.DICT_4X4_50,
     ):
         if frequency <= 0:
             raise ValueError("Frequency must be positive")
@@ -47,13 +48,20 @@ class Camera:
 
         self.update_period = 1.0 / frequency
 
+        self.parameters = cv2.aruco.DetectorParameters()
+        self.dictionary = cv2.aruco.getPredefinedDictionary(
+            dictionary_type
+        )
+        self.detector = cv2.aruco.ArucoDetector(
+            self.dictionary, self.parameters
+        )
+
     def get_img(self):
         return self.robot.grab_image()
 
     def detect_aruco(
         self,
         img=None,
-        dictionary_type=cv2.aruco.DICT_4X4_50,
         expected_ids=None
     ):
 
@@ -65,21 +73,12 @@ class Camera:
 
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
-        dictionary = cv2.aruco.getPredefinedDictionary(
-            dictionary_type
-        )
-
         if hasattr(cv2.aruco, "ArucoDetector"):
-            parameters = cv2.aruco.DetectorParameters()
-            detector = cv2.aruco.ArucoDetector(
-                dictionary, parameters
-            )
-            corners, ids, rejected = detector.detectMarkers(gray)
+            corners, ids, rejected = self.detector.detectMarkers(gray)
 
         else:
-            parameters = cv2.aruco.DetectorParameters_create()
             corners, ids, rejected = cv2.aruco.detectMarkers(
-                gray, dictionary, parameters=parameters
+                gray, sefl.dictionary, parameters=self.parameters
             )
 
         if ids is None:
@@ -88,10 +87,6 @@ class Camera:
         ids = ids.flatten()
         result = {}
         output = img.copy()
-
-        cv2.aruco.drawDetectedMarkers(
-            output, corners, ids.reshape(-1, 1)
-        )
 
         for marker_corners, marker_id in zip(corners, ids):
 
@@ -109,14 +104,6 @@ class Camera:
                 "center": center,
                 "top_corners": top_corners
             }
-
-            cv2.circle(
-                output,
-                tuple(center.astype(int)),
-                5,
-                (0, 0, 255),
-                -1
-            )
 
         return result, output
 

@@ -17,7 +17,7 @@ class GlobalPlanner:
 
         self.search_back = .02
         self.search_forward = .05
-        self.endpoint_tol = .001
+        self.endpoint_tol = .01
 
     def set_search_path(self, search_path : SearchPath) -> None:
         self.search_path = search_path

@@ -175,7 +175,7 @@ class Executor:
         if not self.validate_trajectory(
             trajectory=local_trajectory,
             q_ref=self.sent_end_q,
-            check_start=True
+            check_start=False
         ):
             return False
 
@@ -383,7 +383,7 @@ class Executor:
                 return False
 
             if check_start and timestamp == 0.0:
-                if not np.allclose(cfg, q_prev, atol=1e-3, rtol=0.0):
+                if not np.allclose(cfg, q_prev, atol=1e-2, rtol=0.0):
                     return False
 
                 t_prev = timestamp
@@ -536,7 +536,7 @@ class Executor:
 
             length = self.global_planner.path.total_length
 
-            if self.sent_progress >= length - 1e-12:
+            if self.sent_progress >= length - 0.01:
                 self.robot.wait()
                 self.update_progress()
 
