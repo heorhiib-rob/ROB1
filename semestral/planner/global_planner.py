@@ -3,17 +3,36 @@ import numpy as np
 from semestral.planner.trajectory import Trajectory
 from semestral.planner.path import Path
 from robotics_toolbox.core.se3 import SE3
+from semestral.planner.search.search_path import SearchPath
+from semestral.planner.search.state import SearchState
 
 class GlobalPlanner:
     def __init__(self, segmets : list[Trajectory]) -> None:
         tr = [s.reverse() for s in reversed(segmets)]
         self.path = Path(tr)
 
+        self.search_path : SearchPath | None = None
+
         self.progress = 0.0
 
         self.search_back = .02
         self.search_forward = .05
         self.endpoint_tol = .001
+
+    def set_search_path(self, search_path : SearchPath) -> None:
+        self.search_path = search_path
+
+    def get_state(self, s:float) -> SearchState:
+        if self.search_path is None:
+            raise RuntimeError("Search path is not initialized")
+
+        return self.search_path.get_state(s)
+
+    def get_q_ref(self, s: float) -> np.ndarray:
+        if self.search_path is None:
+            raise RuntimeError("Search path is not initialized")
+
+        return self.search_path.get_q_ref(s)
 
     def update_progress(self, hoop_pose_maze : SE3) -> None:
         """
@@ -45,3 +64,4 @@ class GlobalPlanner:
 
     def reset(self) -> None:
         self.progress = 0.0
+        self.search_path = None

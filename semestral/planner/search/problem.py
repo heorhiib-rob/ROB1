@@ -26,14 +26,21 @@ class SearchProblem:
             raise ValueError("Speed must be finite and non-negative")
         self.speed = speed
 
-    def get_pose(self, state : SearchState) -> SE3:
+    def get_pose(
+            self, 
+            state: SearchState,
+            timestamp : float | None = None
+        ) -> SE3:
         pose = self.space.get_pose(state)
 
-        t = self.start_time + state.s/self.speed
-        maze = self.motion_model.predict(t)
+        t = (
+            self.start_time + state.s / self.speed
+            if timestamp is None 
+            else timestamp
+        )
 
-        return maze * pose
-
+        return self.transform_pose(pose, state.phi, t)
+    
     def get_candidates(
             self,
             state : SearchState
@@ -130,3 +137,45 @@ class SearchProblem:
             return False
 
         return True
+
+    def find_start(
+            self,
+            q_ref : np.ndarray
+        ) -> tuple[SearchState, np.ndarray] | None:
+        best : tuple[SearchState, np.ndarray] | None = None
+        best_error = (float("inf"), float("inf"))
+
+        for phi in np.linspace(-np.pi/4, np.pi/4, 91, endpoint=False):
+            state = SearchState(0., phi)
+
+            for cfg in self.get_candidates(state):
+                if not self.validate_configuration(state, cfg):
+                    continue
+
+                cost = (
+                    abs(state.phi),
+                    np.linalg.norm(cfg - q_ref)
+                )
+
+                if cost < best_error:
+                    best_error = cost
+                    best = (state, cfg)
+
+        return best
+
+    def transform_pose(
+        self,
+        pose: SE3,
+        phi: float,
+        timestamp: float
+    ) -> SE3:
+
+        maze_pose = self.motion_model.predict(timestamp)
+        hoop_pose = maze_pose * pose
+
+        preferred_pose = self.robot.orient_hoop(hoop_pose)
+
+        return SE3(
+            translation=preferred_pose.translation,
+            rotation=preferred_pose.rotation * SO3.rz(phi)
+        )

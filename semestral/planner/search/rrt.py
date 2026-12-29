@@ -3,6 +3,7 @@ import numpy as np
 
 from .state import SearchState
 from .problem import SearchProblem
+from .smoother import PathSmoother
 
 @dataclass
 class SearchNode:
@@ -34,6 +35,9 @@ class RRT:
         self.goal_bias = goal_bias
 
         self.nodes : list[SearchNode] = []
+        self.smoother = PathSmoother(problem)
+
+        self.raw_path: list[tuple[SearchState, np.ndarray]] = []
 
     def nearest(self, state : SearchState) -> int | None:
         if not self.problem.space.in_bounds(state):
@@ -151,6 +155,7 @@ class RRT:
     ) -> list[tuple[SearchState, np.ndarray]] | None:
 
         self.nodes.clear()
+        self.raw_path.clear()
         if not self.problem.validate_configuration(
             start,
             q_start
@@ -182,7 +187,8 @@ class RRT:
 
             node = self.nodes[new_idx]
             if node.state.s >= length - 1e-9:
-                return self.reconstruct_path(new_idx)
+                self.raw_path = self.reconstruct_path(new_idx)
+                return self.smoother.smooth(self.raw_path)
 
         return None
             

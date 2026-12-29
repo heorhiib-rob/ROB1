@@ -61,7 +61,7 @@ class SearchSpace:
 
     def sample(self) -> SearchState:
         s = np.random.uniform(0.0, self.path.total_length)
-        phi = np.random.uniform(-np.pi, np.pi)
+        phi = np.random.uniform(-np.pi/4, np.pi/4)
 
         # inside clearance circle
         theta = np.random.uniform(0.0, 2*np.pi)

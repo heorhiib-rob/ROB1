@@ -3,6 +3,7 @@ import numpy as np
 from robotics_toolbox.core.se3 import SE3
 from semestral.planner.global_planner import GlobalPlanner
 from semestral.perception.motion_model import MotionModel
+from semestral.planner.search.problem import SearchProblem
 
 """
 TODO add command queue
@@ -35,6 +36,11 @@ class LocalPlanner:
 
         self.n_steps = int(np.ceil(horizon / dt))
 
+        self.search_problem: SearchProblem | None = None
+
+    def set_search_problem(self, problem: SearchProblem) -> None:
+        self.search_problem = problem
+
     def plan(
             self, 
             start_time : float,
@@ -46,6 +52,9 @@ class LocalPlanner:
         returns:
         waypoints : list of waypoints in form (time, pose)
         """
+
+        if self.search_problem is None:
+            raise RuntimeError("Search problem is not initialized")
 
         waypoints = []
 
@@ -67,11 +76,12 @@ class LocalPlanner:
                 break
 
             curr_progress = min(s0 + self.max_speed * t, length)
-            curr_pose = self.global_planner.path.get_pose(curr_progress)
+            state = self.global_planner.get_state(curr_progress)
 
-            maze_pose = self.motion_model.predict(start_time + t)
-
-            target_pose = maze_pose * curr_pose
+            target_pose = self.search_problem.get_pose(
+                state,
+                timestamp = start_time + t
+            )
 
             waypoints.append((t, target_pose))
 

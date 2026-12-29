@@ -7,7 +7,13 @@ from semestral.perception import MotionModel, Camera
 from .robot import Robot
 from semestral.planner import GlobalPlanner, LocalPlanner, Line
 from robotics_toolbox.core.se3 import SE3
+from robotics_toolbox.core.so3 import SO3
 
+from semestral.planner.search.space import SearchSpace
+from semestral.planner.search.problem import SearchProblem
+from semestral.planner.search.state import SearchState
+from semestral.planner.search.rrt import RRT
+from semestral.planner.search.search_path import SearchPath
 
 class Executor:
     def __init__(
@@ -95,7 +101,8 @@ class Executor:
             )
             cfg = self.robot.solve_ik(
                 pose,
-                cfg_ref
+                cfg_ref,
+                orient=False
             )
 
             joint_trajectory.append((timestamp, cfg))
@@ -105,45 +112,59 @@ class Executor:
 
     def plan_entry(
             self,
-            distance: float = 0.04
+            start_time : float,
+            distance: float = 0.04,
+            q_ref: np.ndarray | None = None
             ) -> list[tuple[float, np.ndarray]]:
 
-        path = self.global_planner.path
-        
-        start_pose = path.get_pose(0.0)
-        tangent = path.get_tangent(0.0)
+        q_ref = self.robot.get_q() if q_ref is None else q_ref
 
-        approach_pose = SE3(
-            translation=start_pose.translation - distance * tangent,
-            rotation=start_pose.rotation
-        )
+        problem = self.local_planner.search_problem
 
-        tr = Line(approach_pose, start_pose)
+        if problem is None:
+            raise RuntimeError("Search problem is not initialized")
 
-        step = 0.005
-        n_step = int(np.ceil(tr.length() / step))
+        state = self.global_planner.get_state(0.0)
 
-        params = np.linspace(0.0, 1.0, n_step+1)
+        start_pose = problem.space.get_pose(state)
+        tangent = self.global_planner.path.get_tangent(0.0)
 
-        q_ref = self.robot.get_q()
+        n_steps = max(1, int(np.ceil(distance / 0.005)))
+
+        duration = distance / self.local_planner.max_speed
         trajectory = []
 
-        T_BM = self.motion_model.predict(time.perf_counter())
+        for alpha in np.linspace(0.0, 1.0, n_steps + 1):
 
-        for t in params :
-            pose_maze = tr.get_pose(t)
-            pose_robot = T_BM * pose_maze
+            timestamp = float(alpha * duration)
 
-            q = self.robot.solve_ik(pose_robot, q_ref)
+            pose_maze = SE3(
+                translation=(
+                    start_pose.translation
+                    - (1.0 - alpha) * distance * tangent
+                ),
+                rotation=start_pose.rotation
+            )
 
-            timestamp = t * tr.length() / self.local_planner.max_speed
+            pose_robot = problem.transform_pose(
+                pose_maze,
+                state.phi,
+                start_time + timestamp
+            )
+
+            q = self.robot.solve_ik(
+                pose_robot,
+                q_ref,
+                orient=False
+            )
 
             trajectory.append((timestamp, q))
             q_ref = q
 
         return trajectory
 
-    # queues
+
+    # ! queues
     def replan_pending(self) -> bool:
         local_trajectory = self.plan_joint_trajectory(
             start_time=self.sent_end_time,
@@ -276,8 +297,19 @@ class Executor:
         if not self.update_model():
             raise RuntimeError("Motion model initialization failed")
 
-    def approach(self, distance : float = 0.04) -> np.ndarray:
-        start_pose = self.global_planner.path.get_pose(0.0)
+    def approach(
+            self, 
+            arrival_time : float,
+            distance : float = 0.04
+        ) -> np.ndarray:
+        problem = self.local_planner.search_problem
+
+        if problem is None:
+            raise RuntimeError("Search problem is not initialized")
+
+        state = self.global_planner.get_state(0.0)
+        start_pose = problem.space.get_pose(state)
+        
         tangent = self.global_planner.path.get_tangent(0.0)
 
         approach_translation = start_pose.translation - distance*tangent
@@ -286,13 +318,18 @@ class Executor:
             rotation = start_pose.rotation
         )
 
-        T_BM = self.motion_model.predict(time.perf_counter())
+        approach_pose = problem.transform_pose(
+            approach_pose,
+            state.phi,
+            arrival_time
+        )
 
-        approach_pose = T_BM * approach_pose
-        curr_q = self.robot.get_q()
+        q_ref = self.global_planner.get_q_ref(0.0)
+
         approach_q = self.robot.solve_ik(
             approach_pose,
-            curr_q
+            q_ref,
+            orient=False
         )
 
         return approach_q
@@ -325,6 +362,8 @@ class Executor:
             check_start : bool = False
         ) -> bool:
         if not trajectory:
+            return False
+        if check_start and trajectory[0][0] != 0.0:
             return False
         
         q_prev = self.robot.get_q() if q_ref is None else q_ref
@@ -363,31 +402,115 @@ class Executor:
 
         return True
 
+    def plan_global(self, start_time : float) -> bool:
+        space = SearchSpace(
+            self.global_planner.path,
+            clearance=0.01,
+            rotation_scale=0.135
+        )
+
+        problem = SearchProblem(
+            space,
+            self.robot,
+            self.motion_model,
+            start_time,
+            self.local_planner.max_speed
+        )
+
+        initial = problem.find_start(self.robot.get_q())
+
+        if initial is None:
+            return False
+
+        start, q_start = initial
+
+        rrt = RRT(problem)
+
+        trajectory = rrt.plan(start, q_start)
+        if trajectory is None:
+            return False
+
+        search_path = SearchPath(space, trajectory)
+
+        self.global_planner.set_search_path(search_path)
+
+        self.local_planner.set_search_problem(problem)
+
+        return True
+
+    def prepare(
+            self,
+            entry_start_time : float,
+            distance : float = 0.04
+    ) -> tuple[np.ndarray, list[tuple[float, np.ndarray]]]:
+        entry_duration = distance / self.local_planner.max_speed
+        global_start_time = entry_start_time + entry_duration
+
+        if not self.plan_global(global_start_time):
+            raise RuntimeError("Global planning failed")
+
+        approach_q = self.approach(
+            arrival_time=entry_start_time,
+            distance=distance
+        )
+
+        entry_trajectory = self.plan_entry(
+            start_time=entry_start_time,
+            distance=distance,
+            q_ref=approach_q
+        )
+
+
+        if not self.validate_trajectory(
+            entry_trajectory,
+            q_ref=approach_q,
+            check_start=True
+        ):
+            raise RuntimeError("Entry trajectory validation failed")
+
+        q_end = entry_trajectory[-1][1]
+        q_start = self.global_planner.get_q_ref(0.0)
+
+        if not np.allclose(q_end, q_start, atol=1e-3, rtol=0.0):
+            raise RuntimeError("Entry does not match global trajectory")
+
+        return approach_q, entry_trajectory
+
+        
     def _execute(
             self
     ) -> None:
 
         # Initialize
         self.global_planner.reset()
+        self.last_model_timestamp = None
 
         self.initialize()
 
-        # Approach
-        approach_q = self.approach()
-        if not self.robot.in_limits(approach_q) :
-            raise ValueError("Approach cfg is not in limits")
+        approach_q, entry_trajectory = self.prepare(
+            entry_start_time=time.perf_counter()
+        )
 
+        # Approach
         self.robot.move_to_q(approach_q)
         self.robot.wait()
-        print("[RUNTIME] Approach pose")
-        self.update_model()
-        # Entry
-        # ? add camera update
-        entry_trajectory = self.plan_entry()
-        if not self.validate_trajectory(entry_trajectory):
-            raise ValueError("Entry trajectory out of bounds")
+
+        if not self.validate_trajectory(
+            entry_trajectory,
+            check_start=True
+        ):
+            raise RuntimeError("Robot is not ready for entry")
+
         self.execute_trajectory(entry_trajectory)
 
+        if not np.allclose(
+            self.robot.get_q(),
+            self.global_planner.get_q_ref(0.0),
+            atol=1e-3,
+            rtol=0.0
+        ):
+            raise RuntimeError("Robot did not reach global trajectory start")
+        
         self.update_progress()
 
         self.pending.clear()

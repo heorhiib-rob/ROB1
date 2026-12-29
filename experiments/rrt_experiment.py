@@ -86,7 +86,7 @@ def find_start(
         q_ref: np.ndarray
 ) -> tuple[SearchState, np.ndarray] | None:
 
-    best = None
+    best : tuple[SearchState, np.ndarray] | None = None
     best_error = float("inf")
 
     for phi in np.linspace(-np.pi, np.pi, 360, endpoint=False):
@@ -96,7 +96,10 @@ def find_start(
             if not problem.validate_configuration(state, cfg):
                 continue
 
-            error = np.linalg.norm(cfg - q_ref)
+            error = (
+                np.linalg.norm(cfg - q_ref)
+                + 0.5 * abs(state.phi)
+            )
 
             if error < best_error:
                 best_error = error
