@@ -5,7 +5,8 @@ from collections import deque
 
 from semestral.perception import MotionModel, Camera
 from .robot import Robot
-from semestral.planner import GlobalPlanner, LocalPlanner, Line
+from .robot_motion_model import RobotMotionModel
+from semestral.planner import GlobalPlanner, LocalPlanner, Line, TrajectoryCompressor, CompressorAlgorithm
 from robotics_toolbox.core.se3 import SE3
 from robotics_toolbox.core.so3 import SO3
 
@@ -14,6 +15,7 @@ from semestral.planner.search.problem import SearchProblem
 from semestral.planner.search.state import SearchState
 from semestral.planner.search.rrt import RRT
 from semestral.planner.search.search_path import SearchPath
+from semestral.planner.compressor import Trajectory, TrajectoryPoint
 
 class Executor:
     def __init__(
@@ -22,6 +24,7 @@ class Executor:
             global_planner : GlobalPlanner,
             local_planner : LocalPlanner,
             motion_model : MotionModel,
+            robot_motion_model : RobotMotionModel,
             camera : Camera
     ) -> None:
         self.robot = robot
@@ -29,6 +32,9 @@ class Executor:
         self.local_planner = local_planner
         self.motion_model = motion_model
         self.camera = camera
+        self.robot_motion_model = robot_motion_model
+
+        self.compressor : TrajectoryCompressor | None = None
 
         # planned but not sent to driver [absolute timestamp, progress, cfg]
         self.pending : deque[tuple[float, float, np.ndarray]] = deque()
@@ -166,30 +172,59 @@ class Executor:
 
     # ! queues
     def replan_pending(self) -> bool:
+        start_time = self.sent_end_time
+        start_progress = self.sent_progress
+        q_ref = self.sent_end_q
+
+        if start_time is None or q_ref is None:
+            return False
+
+        if self.compressor is None:
+            raise RuntimeError("Compressor is not initalized")
+
+
         local_trajectory = self.plan_joint_trajectory(
-            start_time=self.sent_end_time,
-            start_progress=self.sent_progress,
-            q_ref=self.sent_end_q
+            start_time=start_time,
+            start_progress=start_progress,
+            q_ref=q_ref
         )
+
+        if len(local_trajectory) < 2:
+            return False
+
+        # start with last commited cfg
+        local_trajectory[0] = (0.0, q_ref.copy())
 
         if not self.validate_trajectory(
             trajectory=local_trajectory,
             q_ref=self.sent_end_q,
-            check_start=False
+            check_start=True
         ):
             return False
 
-        last_t = time.perf_counter() if self.sent_end_time is None else self.sent_end_time
-        new_pending : deque[tuple[float, float, np.ndarray]] = deque()
-        for t, cfg in local_trajectory[1:]:
-            timestamp = last_t + t
+        # convert to compressor trajectory
+        trajectory : Trajectory = []
+        speed = self.local_planner.max_speed
+        length = self.global_planner.path.total_length
 
-            progress = min(
-                self.sent_progress + self.local_planner.max_speed * t,
-                self.global_planner.path.total_length
-            )
+        for t, cfg in local_trajectory:
+            progress = min(start_progress + t * speed, length)
+            state = self.global_planner.get_state(progress)
 
-            new_pending.append((timestamp, progress, cfg))
+            trajectory.append((state, cfg))
+
+        # Compress
+        compressed = self.compressor.compress(trajectory, start_time)
+
+        # Build new pending
+        new_pending = deque()
+
+        for state, cfg in compressed[1:]:
+            timestamp = start_time + (
+                state.s - start_progress
+            ) / speed
+
+            new_pending.append((timestamp, state.s, cfg))
 
         self.pending = new_pending
 
@@ -435,6 +470,12 @@ class Executor:
         self.global_planner.set_search_path(search_path)
 
         self.local_planner.set_search_problem(problem)
+        self.compressor = TrajectoryCompressor(
+            robot_motion_model=self.robot_motion_model, 
+            position_tolerance=0.005, 
+            search_problem=problem,
+            algorithm=CompressorAlgorithm.GREEDY
+        )
 
         return True
 

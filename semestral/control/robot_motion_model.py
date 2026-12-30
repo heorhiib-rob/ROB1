@@ -5,7 +5,7 @@ from pathlib import Path
 
 class RobotMotionModel:
 	def __init__(self, filename : str | Path):
-		with open(filename, "r", endcoding="utf-8") as f:
+		with open(filename, "r", encoding="utf-8") as f:
 			data = json.load(f)
 		
 		self.speed = data["speed"]
@@ -15,11 +15,11 @@ class RobotMotionModel:
 		self.n_joints = len(self.joints)
 		
 		self.a = [
-			joints[str(i)]["a"] for i in range(self.n_joints)
+			self.joints[str(i)]["a"] for i in range(self.n_joints)
 		]
 			
 		self.b = [
-			joints[str(i)]["b"] for i in range(self.n_joints)
+			self.joints[str(i)]["b"] for i in range(self.n_joints)
 		]
 
 	def predict_duration(
@@ -52,7 +52,7 @@ class RobotMotionModel:
 		q_start : np.ndarray,
 		q_end : np.ndarray,
 		t : float
-	) -> np.ndarray
+	) -> np.ndarray:
 
     q_start = np.asarray(q_start, dtype=float)
     q_end = np.asarray(q_end, dtype=float)
