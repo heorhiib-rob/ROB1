@@ -63,6 +63,9 @@ class Path :
 
         z = normal
         up = np.array([0.0, 1.0, 0.0])
+
+        if abs(np.dot(up, z)) > 0.99:
+            up = np.array([0.0, 0.0, 1.0])
         
         x = np.cross(up, z)
         x /= np.linalg.norm(x)

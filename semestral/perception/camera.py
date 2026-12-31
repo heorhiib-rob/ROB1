@@ -136,7 +136,7 @@ class Camera:
             expected_ids=[1, 2]
         )
 
-        if 1 not in markers or 2 not in markers:
+        if 1 not in markers and 2 not in markers:
             return None
 
         # Known marker positions in Maze frame

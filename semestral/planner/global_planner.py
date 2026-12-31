@@ -65,3 +65,25 @@ class GlobalPlanner:
     def reset(self) -> None:
         self.progress = 0.0
         self.search_path = None
+
+    def get_checkpoints(
+            self,
+            step : float = 0.01
+    ) -> list[SearchState]:
+
+        if not np.isfinite(step) or step <= 0:
+            raise ValueError("Invalid checkpoint step")
+
+        checkpoints = [self.get_state(0.0)]
+
+        for start, end in zip(
+            self.path.cumulative_lengths[:-1],
+            self.path.cumulative_lengths[1:]
+        ):
+            length = end - start
+            n = max(1, int(np.ceil(length/step)))
+
+            for s in np.linspace(start, end, n + 1)[1:]:
+                checkpoints.append(self.get_state(s))
+
+        return checkpoints

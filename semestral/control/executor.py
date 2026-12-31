@@ -440,7 +440,7 @@ class Executor:
     def plan_global(self, start_time : float) -> bool:
         space = SearchSpace(
             self.global_planner.path,
-            clearance=0.01,
+            clearance=0.005,
             rotation_scale=0.135
         )
 
@@ -472,7 +472,7 @@ class Executor:
         self.local_planner.set_search_problem(problem)
         self.compressor = TrajectoryCompressor(
             robot_motion_model=self.robot_motion_model, 
-            position_tolerance=0.005, 
+            position_tolerance=0.01, 
             search_problem=problem,
             algorithm=CompressorAlgorithm.GREEDY
         )
@@ -517,7 +517,100 @@ class Executor:
 
         return approach_q, entry_trajectory
 
+
+    def plan_checkpoints(
+            self,
+            checkpoints : list[SearchState],
+            start_time : float,
+            q_ref : np.ndarray
+    ) -> list[tuple[float, np.ndarray]]:
+        """
+        Gets checkpoints and returns joint cfgs
+        with rotation compensation
+        """
+
+        problem = self.local_planner.search_problem
+
+        if problem is None:
+            raise RuntimeError("Search problem is not initialized")
+
+        if not checkpoints:
+            return []
+
+        q_prev = q_ref
+        elapsed = 0.0 # we need time only fir compensation of rotation
+
+        trajectory = [(0.0, q_prev.copy())]
+        for state in checkpoints[1:]:
+            duration = 0.0
+
+            for _ in range(50):
+                pose = problem.get_pose(
+                    state, 
+                    timestamp=start_time + duration + elapsed
+                )
+
+                q = self.robot.solve_ik(
+                    pose,
+                    q_prev,
+                    orient=False
+                )
+
+                predicted = self.robot_motion_model.predict_duration(
+                    q_prev,
+                    q
+                )
+
+                if not np.isfinite(predicted) or predicted <= 0.0:
+                    raise RuntimeError("Invalid predicted duration")
+
+                if abs(predicted - duration) < 0.005:
+                    duration = predicted
+                    break
+
+                duration = predicted
+
+            else:
+                raise RuntimeError("Motion prediction did not converge")
+
+            elapsed += duration
+            trajectory.append((elapsed, q.copy()))
+            q_prev = q
         
+        return trajectory
+
+
+    def execute_checkpoints(
+            self,
+            trajectory : list[tuple[float, np.ndarray]]
+    ) -> float:
+        start = time.perf_counter()
+
+        for _, q in trajectory[1:]:
+            self.robot.move_to_q(q)
+
+        self.robot.wait()
+
+        return time.perf_counter() - start
+
+    def execute_passage(
+            self,
+            entry : list[tuple[float, np.ndarray]],
+            trajectory : list[tuple[float, np.ndarray]]
+    ) -> float:
+        
+        start = time.perf_counter()
+
+        for (t_prev, _), (t, q) in zip(entry, entry[1:]):
+            self.robot.move_to_q(
+                q,
+                min_time=t - t_prev
+            )
+
+        self.execute_checkpoints(trajectory)
+
+        return time.perf_counter() - start
+    
     def _execute(
             self
     ) -> None:
@@ -528,9 +621,38 @@ class Executor:
 
         self.initialize()
 
+        entry_start_time = time.perf_counter() + 10.0 # margin for approach
+
         approach_q, entry_trajectory = self.prepare(
-            entry_start_time=time.perf_counter()
+            entry_start_time=entry_start_time
         )
+
+        global_start_time = entry_start_time + entry_trajectory[-1][0]
+        checkpoints = self.global_planner.get_checkpoints(step=0.01)
+
+        if self.compressor is None:
+            raise RuntimeError("Compressor is not initialized")
+
+        trajectory = self.compressor.compress_checkpoints(
+            checkpoints=checkpoints,
+            start_time=global_start_time,
+            q_ref=entry_trajectory[-1][1],
+            plan_checkpoints=self.plan_checkpoints
+        )
+
+        print(f"Original commands: {len(checkpoints) - 1}")
+        print(f"Compressed commands: {len(trajectory) - 1}")
+
+        approach_duration = self.robot_motion_model.predict_duration(
+            self.robot.get_q(),
+            approach_q
+        )
+        departure_time = entry_start_time - approach_duration - 0.5 # margin
+
+        if time.perf_counter() > departure_time:
+            raise RuntimeError("Not enough time for approach")
+
+        time.sleep(max(0.0, departure_time - time.perf_counter()))
 
         # Approach
         self.robot.move_to_q(approach_q)
@@ -542,18 +664,31 @@ class Executor:
         ):
             raise RuntimeError("Robot is not ready for entry")
 
-        self.execute_trajectory(entry_trajectory)
+        if time.perf_counter() > entry_start_time:
+            raise RuntimeError("Missed entry start time")
 
-        if not np.allclose(
-            self.robot.get_q(),
-            self.global_planner.get_q_ref(0.0),
-            atol=1e-3,
-            rtol=0.0
-        ):
-            raise RuntimeError("Robot did not reach global trajectory start")
+        time.sleep(max(0.0, entry_start_time - time.perf_counter()))
+
+        # self.execute_trajectory(entry_trajectory)
+
+        # if not np.allclose(
+        #     self.robot.get_q(),
+        #     self.global_planner.get_q_ref(0.0),
+        #     atol=1e-3,
+        #     rtol=0.0
+        # ):
+        #     raise RuntimeError("Robot did not reach global trajectory start")
         
-        self.update_progress()
+        # self.update_progress()
+        elapsed = self.execute_passage(
+            entry_trajectory,
+            trajectory
+        )
 
+        print(f"Predicted duration: {entry_trajectory[-1][0] + trajectory[-1][0]:.3f} s")
+        print(f"Actual duration: {elapsed:.3f} s")
+        print(f"Checkpoints: {len(checkpoints)}")
+        return
         self.pending.clear()
         self.sent.clear()
 

@@ -1,11 +1,18 @@
 import numpy as np
 from enum import Enum
+from dataclasses import dataclass
 
 from semestral.control.robot_motion_model import RobotMotionModel
 from semestral.planner.search.state import SearchState
 from semestral.planner.search.problem import SearchProblem
+from collections.abc import Callable
 
-type TrajectoryPoint = tuple[SearchState, np.ndarray]
+@dataclass
+class TrajectoryPoint:
+    state : SearchState
+    q : np.ndarray
+    timestamp : float
+    
 type Trajectory = list[TrajectoryPoint]
 
 class CompressorAlgorithm(Enum):
@@ -75,7 +82,7 @@ class TrajectoryCompressor:
                     end, 
                     start_time
                 ):
-                    break
+                    continue
                 
                 best = end
             
@@ -104,38 +111,126 @@ class TrajectoryCompressor:
     
     def _is_segment_valid(
         self,
-        trajectory : Trajectory,
-        start : int,
-        end : int,
-        start_time : float
+        start: SearchState,
+        end: SearchState,
+        q_start: np.ndarray,
+        q_end: np.ndarray,
+        start_time: float,
+        duration: float
     ) -> bool:
-        start_state, q_start = trajectory[start]
-        end_state, q_end = trajectory[end]
 
-        duration = self.robot_motion_model.predict_duration(
-            q_start,
-            q_end
+        if not np.isfinite(duration) or duration <= 0.0:
+            return False
+
+        if end.s <= start.s:
+            return False
+
+        path = self.problem.space.path
+
+        n_steps = max(
+            2,
+            int(np.ceil(duration / self.sample_dt))
         )
 
-        n_steps = max(2, np.ceil(duration/self.sample_dt))
+        for alpha in np.linspace(0.0, 1.0, n_steps + 1):
 
-        for alpha in np.linsapce(0.0, 1.0, n_steps+1):
-            dt = alpha * self.sample_dt
+            q = q_start + alpha * (q_end - q_start)
 
-            state = self.problem.space.interpolate(
-                start_state, end_state, alpha
+            if not np.all(np.isfinite(q)):
+                return False
+
+            if not self.problem.robot.in_limits(q):
+                return False
+
+            timestamp = start_time + alpha * duration
+
+            maze_pose = self.problem.motion_model.predict(timestamp)
+            hoop_pose = self.problem.robot.get_hoop_pose(q)
+
+            # Transform hoop to maze coordinates
+            hoop_pose_maze = maze_pose.inverse() * hoop_pose
+
+            # Find closest point on the maze
+            s = path.inverse(
+                hoop_pose_maze,
+                s_min=start.s,
+                s_max=end.s
             )
 
-            cfg = self.robot_motion_model.predict_q(
-                q_start, q_end, dt
+            desired_position = path.get_position(s)
+
+            error = np.linalg.norm(
+                hoop_pose_maze.translation - desired_position
             )
 
-            if not self._is_configuration_valid(
-                state, cfg, start_time + dt
-            ):
+            if not np.isfinite(error) or error > self.position_tolerance:
                 return False
 
         return True
+
+    def compress_checkpoints(
+        self,
+        checkpoints: list[SearchState],
+        start_time: float,
+        q_ref: np.ndarray,
+        plan_checkpoints: Callable[
+            [list[SearchState], float, np.ndarray],
+            list[tuple[float, np.ndarray]]
+        ]
+    ) -> list[tuple[float, np.ndarray]]:
+
+        if not checkpoints:
+            return []
+
+        trajectory = [(0.0, q_ref.copy())]
+
+        start = 0
+        elapsed = 0.0
+        q_start = q_ref.copy()
+
+        n = len(checkpoints)
+
+        while start < n - 1:
+
+            for end in range(n - 1, start, -1):
+
+                # Plan direct motion to candidate checkpoint
+                try:
+                    segment = plan_checkpoints(
+                        [checkpoints[start], checkpoints[end]],
+                        start_time + elapsed,
+                        q_start
+                    )
+                except (ValueError, RuntimeError):
+                    continue
+
+                duration, q_end = segment[-1]
+
+                if not self._is_segment_valid(
+                    start=checkpoints[start],
+                    end=checkpoints[end],
+                    q_start=q_start,
+                    q_end=q_end,
+                    start_time=start_time + elapsed,
+                    duration=duration
+                ):
+                    continue
+
+                # Valid shortcut found
+                elapsed += duration
+                trajectory.append((elapsed, q_end.copy()))
+
+                q_start = q_end
+                start = end
+
+                break
+
+            else:
+                raise RuntimeError(
+                    f"No valid shortcut from checkpoint {start}"
+                )
+
+        return trajectory
 
     def _is_configuration_valid(
         self,
@@ -148,9 +243,10 @@ class TrajectoryCompressor:
         if not self.problem.space.in_bounds(state):
             return False
 
-        maze_pose = self.problem.motion_model.predict(t)
-
-        desired_pose = maze_pose * self.problem.space.get_pose(state)
+        desired_pose = self.problem.get_pose(
+            state,
+            timestamp=t
+        )
         actual_pose = self.problem.robot.get_hoop_pose(q)
 
         error = np.linalg.norm(
@@ -158,4 +254,4 @@ class TrajectoryCompressor:
             actual_pose.translation
         )
 
-        return error <= self.position_tolerance
+        return bool(error <= self.position_tolerance)

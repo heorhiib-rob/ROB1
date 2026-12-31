@@ -2,7 +2,8 @@ import numpy as np
 from ctu_crs import CRS97
 
 
-from .control import Robot, Executor, RobotMotionModel
+from .control import Robot, RobotMotionModel
+from .control.executor import Executor
 from .perception import Camera, MotionModel
 from .planner import LocalPlanner, GlobalPlanner, CompressorAlgorithm, TrajectoryCompressor
 from .planner.mazes import TRAJECTORIES
@@ -33,17 +34,12 @@ def main(maze_name : str = "C") -> None:
             motion_model
         )
 
-        compressor = TrajectoryCompressor(
-            robot_motion_model,
-            position_tolerance=0.005,
-            
-        )
-
         executor = Executor(
             robot,
             global_planner,
             local_planner,
             motion_model,
+            robot_motion_model,
             camera
         )
 
