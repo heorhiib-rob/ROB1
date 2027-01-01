@@ -16,7 +16,7 @@ class RRT:
     def __init__(
             self,
             problem : SearchProblem,
-            step_size : float = 0.02,
+            step_size : float = 0.08,
             max_iterations : int = 5000,
             goal_bias : float = 0.1
     ) -> None:

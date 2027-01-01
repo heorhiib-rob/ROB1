@@ -13,7 +13,7 @@ SPEED = 0.8
 ACCELERATION = 0.8
 
 # Pozor: stejné jednotky jako robot.get_q().
-TEST_DELTAS = [0.05, 0.1, 0.15]
+TEST_DELTAS = [0.05, 0.1, 0.15, 0.3, 0.5, 1]
 
 
 def measure_move(robot, q_target):
@@ -136,8 +136,8 @@ def main():
         robot.initialize(home=False)
         robot.soft_home()
 
-        robot.set_speed_relative(SPEED)
-        robot.set_acceleration_relative(ACCELERATION)
+        #robot.set_speed_relative(SPEED)
+        #robot.set_acceleration_relative(ACCELERATION)
 
         input(
             "\nPrepare a clear workspace and press ENTER "

@@ -49,6 +49,8 @@ class MotionModel:
         A_theta = np.column_stack([np.ones_like(t), t])
 
         self.theta0, self.omega = np.linalg.lstsq(A_theta, angles)[0]
+        self.theta0 += np.deg2rad(0)
+        print(f"Rotation model :: theta0 :{self.theta0}; omega : {self.omega}")
 
         #rotation center and offset apoximation
 
@@ -64,6 +66,8 @@ class MotionModel:
             ], axis=0)
 
             self.offset = np.zeros(2)
+
+            print(f"Pose model :: center : {self.center}; offset : {self.offset}")
 
             self.fitted = True
             return True
@@ -86,6 +90,8 @@ class MotionModel:
         self.center = params[:2]
         self.offset = params[2:]
 
+        print(f"Pose model :: center : {self.center}; offset : {self.offset}")
+
         self.fitted = True
         return True
 
@@ -97,5 +103,8 @@ class MotionModel:
 
         p_xy = self.center + R.rot[:2, :2] @ self.offset
         p = np.array([p_xy[0], p_xy[1], self.z])
+
+        #print(f"Origin : {p}")
+        #print(f"Yaw    : {theta}")
 
         return SE3(translation=p, rotation=R)

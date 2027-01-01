@@ -621,7 +621,7 @@ class Executor:
 
         self.initialize()
 
-        entry_start_time = time.perf_counter() + 10.0 # margin for approach
+        entry_start_time = time.perf_counter() + 30.0 # margin for approach
 
         approach_q, entry_trajectory = self.prepare(
             entry_start_time=entry_start_time
@@ -647,7 +647,14 @@ class Executor:
             self.robot.get_q(),
             approach_q
         )
-        departure_time = entry_start_time - approach_duration - 0.5 # margin
+
+        print(f"Entry time : {entry_start_time}")
+        print(f"Approach duration : {approach_duration}")
+
+        departure_time = entry_start_time - approach_duration - 3.0# margin
+
+        print(f"Departure : {departure_time}")
+        print(f"Now : {time.perf_counter()}")
 
         if time.perf_counter() > departure_time:
             raise RuntimeError("Not enough time for approach")
@@ -689,6 +696,9 @@ class Executor:
         print(f"Actual duration: {elapsed:.3f} s")
         print(f"Checkpoints: {len(checkpoints)}")
         return
+
+
+
         self.pending.clear()
         self.sent.clear()
 

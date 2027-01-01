@@ -136,7 +136,7 @@ class Camera:
             expected_ids=[1, 2]
         )
 
-        if 1 not in markers and 2 not in markers:
+        if 1 not in markers or 2 not in markers:
             return None
 
         # Known marker positions in Maze frame
@@ -208,14 +208,14 @@ class Camera:
     def update(self) -> bool:
         img = self.get_img()
         if img is None:
-            print("No image")
+            #print("No image")
             return False
         
         timestamp = time.perf_counter()
 
         transform = self.get_maze_transformation(img)
         if transform is None :
-            print("No transform")
+            #print("No transform")
             return False
 
         with self._buffer_lock:
@@ -270,9 +270,9 @@ class Camera:
 
                 elapsed = time.perf_counter() - start
                 remaining = max(0.0, self.update_period - elapsed)
-                print(f"[CAMERA] Update elapse : {elapsed}s")
-                with self._buffer_lock:
-                    print(f"Buffer len : {len(self.buffer)}")
+                #print(f"[CAMERA] Update elapse : {elapsed}s")
+                #with self._buffer_lock:
+                    #print(f"Buffer len : {len(self.buffer)}")
                 self._stop_event.wait(remaining)
 
         except Exception as e:

@@ -1,0 +1,11 @@
+Rotation model :: theta0 :-1.8877835041884379; omega : -0.22560977498503124
+Pose model :: center : [ 0.49682314 -0.11022699]; offset : [-0.02229793 -0.04401262]
+Original commands: 19
+Compressed commands: 2
+Entry time : 4780.417384692
+Approach duration : 2.5123796226747537
+Departure : 4774.905005069326
+Now : 4757.870557092
+Predicted duration: 5.642 s
+Actual duration: 7.433 s
+Checkpoints: 20
