@@ -1,4 +1,5 @@
 import numpy as np
+from typing import Self
 
 from robotics_toolbox.core.se3 import SE3
 from robotics_toolbox.core.so3 import SO3
@@ -13,6 +14,31 @@ class MotionModel:
         self.z = 0
         self.fitted = False
 
+    @classmethod
+    def from_params(
+        cls,
+        center: np.ndarray,
+        offset: np.ndarray,
+        theta0: float,
+        omega: float,
+        z: float = 0.0,
+        t0: float = 0.0
+    ) -> Self:
+
+        res = cls()
+
+        res.center = np.asarray(center, dtype=float).copy()
+        res.offset = np.asarray(offset, dtype=float).copy()
+
+        res.theta0 = theta0
+        res.omega = omega
+        res.z = z
+        res.t0 = t0
+
+        res.fitted = True
+
+        return res
+    
     def fit(
             self,
             timestamps : np.ndarray,
@@ -95,6 +121,23 @@ class MotionModel:
         self.fitted = True
         return True
 
+    def candidate_start_times(
+            self,
+            after : float,
+            n_samples : int = 12
+    ) -> np.ndarray:
+
+        if abs(self.omega) < 1e-9:
+            return np.array([after])
+
+        period = 2 * np.pi / abs(self.omega)
+
+        return after + np.linspace(
+            0.0,
+            period,
+            n_samples,
+            endpoint=False
+        )
 
     def predict(self, timestamp : float) -> SE3:
         theta = self.theta0 + self.omega * (timestamp - self.t0)

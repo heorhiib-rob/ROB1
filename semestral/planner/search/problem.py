@@ -15,16 +15,12 @@ class SearchProblem:
             robot : Robot,
             motion_model : MotionModel,
             start_time : float,
-            speed : float
     ) -> None:
         self.space = space
         self.robot = robot
         self.motion_model = motion_model
         self.start_time = start_time
 
-        if not np.isfinite(speed) or speed < 0.0:
-            raise ValueError("Speed must be finite and non-negative")
-        self.speed = speed
 
     def get_pose(
             self, 
@@ -33,11 +29,7 @@ class SearchProblem:
         ) -> SE3:
         pose = self.space.get_pose(state)
 
-        t = (
-            self.start_time + state.s / self.speed
-            if timestamp is None 
-            else timestamp
-        )
+        t = self.start_time if timestamp is None else timestamp
 
         return self.transform_pose(pose, state.phi, t)
     
@@ -139,29 +131,45 @@ class SearchProblem:
         return True
 
     def find_start(
-            self,
-            q_ref : np.ndarray
-        ) -> tuple[SearchState, np.ndarray] | None:
-        best : tuple[SearchState, np.ndarray] | None = None
-        best_error = (float("inf"), float("inf"))
+        self,
+        q_ref: np.ndarray
+    ) -> tuple[SearchState, np.ndarray] | None:
 
-        for phi in np.linspace(-np.pi/4, np.pi/4, 91, endpoint=False):
-            state = SearchState(0., phi)
+        for deg in range(181):
+            angle = np.deg2rad(deg)
 
-            for cfg in self.get_candidates(state):
-                if not self.validate_configuration(state, cfg):
-                    continue
+            if deg == 0:
+                phis = [0.0]
+            elif deg == 180:
+                phis = [-np.pi]
+            else:
+                phis = [-angle, angle]
 
-                cost = (
-                    abs(state.phi),
-                    np.linalg.norm(cfg - q_ref)
+            candidates = []
+
+            for phi in phis:
+                state = SearchState(0.0, phi)
+
+                for cfg in self.get_candidates(state):
+                    if self.validate_configuration(state, cfg):
+                        candidates.append((state, cfg))
+
+            candidates.sort(
+                key=lambda item: np.linalg.norm(item[1] - q_ref)
+            )
+
+            for state, cfg in candidates:
+                target = SearchState(
+                    s=min(0.04, self.space.path.total_length),
+                    phi=state.phi,
+                    u=state.u,
+                    v=state.v
                 )
 
-                if cost < best_error:
-                    best_error = cost
-                    best = (state, cfg)
+                if self.connect(state, target, cfg) is not None:
+                    return state, cfg
 
-        return best
+        return None
 
     def transform_pose(
         self,

@@ -1,0 +1,2 @@
+maze,phase_deg,omega_rad_s,seed,status,path_mm,checkpoint_commands,compressed_commands,passage_s,approach_s,max_path_error_mm,start_error_mm,end_error_mm,rrt_s,compression_s,audit_s,message
+B,180.0,-0.22,0,OK,258.99494936611666,29,3,8.343767344508958,4.28162389082395,9.946295543393152,3.898151775035868e-13,1.1182674750493835,14.400942072999896,0.10968381299971952,0.06028716099990561,

@@ -1,0 +1,2 @@
+maze,phase_deg,omega_rad_s,seed,status,path_mm,checkpoint_commands,compressed_commands,passage_s,approach_s,max_path_error_mm,start_error_mm,end_error_mm,rrt_s,compression_s,audit_s,message
+C,180.0,-0.22,0,COMPRESS_FAILED,271.4213562373095,31,,,3.6291958407582814,,,,12.602349531999607,0.21309055699930468,,RuntimeError: No valid shortcut from checkpoint 19

@@ -1,14 +1,39 @@
 import numpy as np
 
-from semestral.planner.trajectory import Trajectory
+from semestral.planner.trajectory import Trajectory, Line
 from semestral.planner.path import Path
 from robotics_toolbox.core.se3 import SE3
 from semestral.planner.search.search_path import SearchPath
 from semestral.planner.search.state import SearchState
 
 class GlobalPlanner:
-    def __init__(self, segmets : list[Trajectory]) -> None:
+    def __init__(
+            self, 
+            segmets : list[Trajectory],
+            entry_distance : float = 0.04 # Distance from approach pose to mazes start
+        ) -> None:
+
+        if not segmets:
+            raise ValueError("Empty trajectory")
+
+        if not np.isfinite(entry_distance) or entry_distance < 0:
+            raise ValueError("Invalid entry distance")
+
         tr = [s.reverse() for s in reversed(segmets)]
+
+        # entry passage
+        if entry_distance > 0.0:
+            p_start = tr[0].get_position(0.0)
+            tangent = tr[0].get_tangent(0.0)
+
+
+            entry = Line.from_t(
+                p_start - entry_distance * tangent,
+                p_start
+            )
+
+            tr.insert(0, entry)
+
         self.path = Path(tr)
 
         self.search_path : SearchPath | None = None

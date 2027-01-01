@@ -1,5 +1,6 @@
 from dataclasses import dataclass, replace
 import numpy as np
+import time
 
 from .state import SearchState
 from .problem import SearchProblem
@@ -18,13 +19,18 @@ class RRT:
             problem : SearchProblem,
             step_size : float = 0.08,
             max_iterations : int = 5000,
-            goal_bias : float = 0.1
+            goal_bias : float = 0.1,
+            max_time : float = 2.0
     ) -> None:
         self.problem = problem
 
         if not np.isfinite(step_size) or step_size <= 0.0:
             raise ValueError("Step size must be finite positive number")
         self.step_size = step_size
+
+        if not np.isfinite(max_time) or max_time <= 0.0:
+            raise ValueError("Max time should be positive finite number")
+        self.max_time = max_time
 
         if not isinstance(max_iterations, int) or max_iterations <= 0:
             raise ValueError("Max iterations must be a positive integer")
@@ -175,7 +181,15 @@ class RRT:
         if start.s >= length - 1e-9:
             return self.reconstruct_path(0)
 
+        start_t = time.perf_counter()
+
         for _ in range(self.max_iterations):
+
+            if (
+                self.max_time is not None and
+                time.perf_counter() - start_t >= self.max_time
+            ):
+                return None
             target = self.problem.space.sample()
 
             if np.random.random() < self.goal_bias:
@@ -188,7 +202,8 @@ class RRT:
             node = self.nodes[new_idx]
             if node.state.s >= length - 1e-9:
                 self.raw_path = self.reconstruct_path(new_idx)
-                return self.smoother.smooth(self.raw_path)
+                #return self.smoother.smooth(self.raw_path)
+                return self.raw_path
 
         return None
             
