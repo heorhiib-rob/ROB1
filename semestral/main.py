@@ -5,7 +5,7 @@ from ctu_crs import CRS97
 from .control import Robot, RobotMotionModel
 from .control.executor import Executor
 from .perception import Camera, MotionModel
-from .planner import LocalPlanner, GlobalPlanner, CompressorAlgorithm, TrajectoryCompressor
+from .planner import GlobalPlanner, CompressorAlgorithm, TrajectoryCompressor
 from .planner.mazes import TRAJECTORIES
 
 
@@ -29,10 +29,6 @@ def main(maze_name : str = "C") -> None:
         )
 
         global_planner = GlobalPlanner(segments, round_trip = False)
-        local_planner = LocalPlanner(
-            global_planner,
-            motion_model
-        )
 
         executor = Executor(
             robot,
