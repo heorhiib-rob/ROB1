@@ -55,24 +55,24 @@ tr4 : list[Trajectory] = [
 
     Line.from_t(
         np.array([0.0, 0.0, 0.03]),
-        np.array([0.0, -0.015, 0.045])
+        np.array([0.0, 0.015, 0.045])
         ),
 
     Line.from_t(
-        np.array([0.0, -0.015, 0.045]),
-        np.array([0.0, -0.015, 0.105])
+        np.array([0.0, 0.015, 0.045]),
+        np.array([0.0, 0.015, 0.105])
         ),
 
     Arc(
-        start_pt=SE3(np.array([0.0, -0.015, 0.105])),
-        center=np.array([0.0, 0.035, 0.105]),
-        axis=np.array([-1, 0, 0]),
+        start_pt=SE3(np.array([0.0, 0.015, 0.105])),
+        center=np.array([0.0, -0.035, 0.105]),
+        axis=np.array([1, 0, 0]),
         angle=np.pi/2
     ),
 
     Line.from_t(
-        np.array([0.0, 0.035, 0.155]),
-        np.array([0.0, 0.085, 0.155])
+        np.array([0.0, -0.035, 0.155]),
+        np.array([0.0, -0.085, 0.155])
     )
 ]
 

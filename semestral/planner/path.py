@@ -5,10 +5,12 @@ from robotics_toolbox.core.se3 import SE3
 from robotics_toolbox.core.so3 import SO3
 
 class Path :
-    def __init__(self, segments : list[Trajectory]):
+    def __init__(self, segments : list[Trajectory], round_trip : bool = False):
 
         if len(segments) == 0:
             raise ValueError("Path has contain at least 1 segment")
+
+        self.round_trip = round_trip
 
         self.path = list(segments)
         self.lengths = np.array([s.length() for s in self.path])
@@ -20,6 +22,12 @@ class Path :
             ([0.0], np.cumsum(self.lengths))
         )
         self.total_length = self.cumulative_lengths[-1]
+
+        self.turnaround_s = (
+            self.total_length / 2 
+            if round_trip
+            else None
+        )
 
         self._check_continuity()
 
@@ -47,6 +55,31 @@ class Path :
         t = (dist - self.cumulative_lengths[idx]) / self.lengths[idx] 
         return int(idx), float(np.clip(t, 0.0, 1.0))
 
+
+    def get_normal(
+        self,
+        s : float,
+        eps : float = 0.015
+    ) -> np.ndarray:
+        s_max = self.total_length
+
+        if self.turnaround_s is not None:
+            s_max = self.turnaround_s
+
+            if s > s_max:
+                s = 2 * s_max - s
+            
+        p_before = self.get_position(max(0.0, s - eps))
+        p_after = self.get_position(min(s_max, s + eps))
+
+        normal = p_after - p_before
+        norm = np.linalg.norm(normal)
+
+        if norm < 1e-9:
+            raise ValueError("Invalid normal orientation")
+
+        return normal / norm
+
     def get_pose(self, s : float) -> SE3:
         """
         Returns pose at distance s along the path
@@ -59,7 +92,7 @@ class Path :
         """
 
         position = self.get_position(s)
-        normal = self.get_smooth_tangent(s, 0.015)
+        normal = self.get_normal(s)
 
         z = normal
         up = np.array([0.0, 1.0, 0.0])

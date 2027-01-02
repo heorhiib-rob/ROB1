@@ -132,3 +132,6 @@ class Robot:
 
     def in_limits(self, q: np.ndarray) -> bool:
         return self.driver.in_limits(q)
+
+    def soft_home(self) :
+        self.driver.soft_home()

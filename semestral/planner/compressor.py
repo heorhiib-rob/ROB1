@@ -32,7 +32,7 @@ class TrajectoryCompressor:
         self.algorithm = algorithm
         self.problem = search_problem
 
-        self.sample_dt = 0.1
+        self.sample_dt = 0.2
 
     def compress(
         self,
@@ -126,6 +126,16 @@ class TrajectoryCompressor:
             return False
 
         path = self.problem.space.path
+
+        boundaries = path.cumulative_lengths
+
+        crossed = np.any(
+            (boundaries > start.s + 1e-9) &
+            (boundaries < end.s - 1e-9) 
+        )
+
+        if crossed:
+            return False
 
         n_steps = max(
             2,

@@ -10,7 +10,8 @@ class GlobalPlanner:
     def __init__(
             self, 
             segmets : list[Trajectory],
-            entry_distance : float = 0.04 # Distance from approach pose to mazes start
+            entry_distance : float = 0.04, # Distance from approach pose to mazes start
+            round_trip : bool = True
         ) -> None:
 
         if not segmets:
@@ -33,8 +34,11 @@ class GlobalPlanner:
             )
 
             tr.insert(0, entry)
+        
+        if round_trip:
+            tr += [s.reverse() for s in reversed(tr)]
 
-        self.path = Path(tr)
+        self.path = Path(tr, round_trip)
 
         self.search_path : SearchPath | None = None
 

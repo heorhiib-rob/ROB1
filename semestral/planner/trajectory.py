@@ -34,7 +34,7 @@ class Trajectory(ABC):
 
     def get_derivative(self, t : float) -> np.ndarray:
         v = self._get_derivative(self._map_t(t))
-        return -v if self._reversed else v
+        return -v
     
     def inverse(self, flange_pose: SE3) -> float:
         t = self._inverse(flange_pose)

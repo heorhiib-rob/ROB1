@@ -37,7 +37,7 @@ class Camera:
         self.maze_z = maze_z
 
         # Buffer
-        self.buffer_duration = 5.0
+        self.buffer_duration = 7.0
         self.buffer : deque[tuple[float, SE3]] = deque()
 
         # Thread
@@ -88,6 +88,10 @@ class Camera:
         result = {}
         output = img.copy()
 
+        cv2.aruco.drawDetectedMarkers(
+            output, corners, ids.reshape(-1, 1)
+        )
+
         for marker_corners, marker_id in zip(corners, ids):
 
             if expected_ids is not None and marker_id not in expected_ids:
@@ -105,6 +109,14 @@ class Camera:
                 "top_corners": top_corners
             }
 
+            cv2.circle(
+                output,
+                tuple(center.astype(int)),
+                5,
+                (0, 0, 255),
+                -1
+            )
+        
         return result, output
 
     def convert_point(self, point):
@@ -131,10 +143,12 @@ class Camera:
         if img is None:
             return
 
-        markers, _ = self.detect_aruco(
+        markers, output = self.detect_aruco(
             img=img,
             expected_ids=[1, 2]
         )
+
+        cv2.imshow("Camera", output)
 
         if 1 not in markers or 2 not in markers:
             return None
@@ -243,7 +257,7 @@ class Camera:
 
         return timestamps, poses
 
-    def buffer_ready(self, min_duration : float = 2.0) -> bool:
+    def buffer_ready(self, min_duration : float = 6.0) -> bool:
         with self._buffer_lock:
             if len(self.buffer) < 3:
                 return False
@@ -264,10 +278,14 @@ class Camera:
     # Thread
     def _worker(self) -> None:
         try:
+            img = cv2.namedWindow("Camera", cv2.WINDOW_NORMAL)
             while not self._stop_event.is_set():
                 start = time.perf_counter()
                 self.update()
-
+                
+                if cv2.waitKey(1) & 0xFF == ord("q"):
+                    raise KeybordInterupt()
+                
                 elapsed = time.perf_counter() - start
                 remaining = max(0.0, self.update_period - elapsed)
                 #print(f"[CAMERA] Update elapse : {elapsed}s")
@@ -278,6 +296,7 @@ class Camera:
         except Exception as e:
             self._worker_error = e
             self._stop_event.set()
+            cv2.destroyAllWindows()
 
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():

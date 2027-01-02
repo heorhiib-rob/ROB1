@@ -28,7 +28,7 @@ def main(maze_name : str = "C") -> None:
             "calibration_dataset/robot_speed_model.json"
         )
 
-        global_planner = GlobalPlanner(segments)
+        global_planner = GlobalPlanner(segments, round_trip = False)
         local_planner = LocalPlanner(
             global_planner,
             motion_model
@@ -37,7 +37,6 @@ def main(maze_name : str = "C") -> None:
         executor = Executor(
             robot,
             global_planner,
-            local_planner,
             motion_model,
             robot_motion_model,
             camera
@@ -54,3 +53,4 @@ def main(maze_name : str = "C") -> None:
 
 if __name__ == "__main__":
     main()
+

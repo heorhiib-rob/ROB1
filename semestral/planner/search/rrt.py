@@ -200,7 +200,7 @@ class RRT:
                 continue
 
             node = self.nodes[new_idx]
-            if node.state.s >= length - 1e-9:
+            if node.state.s >= length - 0.02:
                 self.raw_path = self.reconstruct_path(new_idx)
                 #return self.smoother.smooth(self.raw_path)
                 return self.raw_path

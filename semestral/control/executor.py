@@ -76,7 +76,7 @@ class Executor:
         while not self.camera.buffer_ready():
             self.camera.check_health()
 
-            if time.perf_counter() - start > 10.0:
+            if time.perf_counter() - start > 20.0:
                 raise TimeoutError(
                     "Camera buffer initialization timed out"
                 )
@@ -138,7 +138,7 @@ class Executor:
     def plan_global(self, start_time : float, max_search_time : float = 2.0) -> bool:
         space = SearchSpace(
             self.global_planner.path,
-            clearance=0.005,
+            clearance=0.003,
             rotation_scale=0.135
         )
 
@@ -230,7 +230,7 @@ class Executor:
         self.search_problem = problem
         self.compressor = TrajectoryCompressor(
             robot_motion_model=self.robot_motion_model, 
-            position_tolerance=0.01, 
+            position_tolerance=0.04, 
             search_problem=problem,
             algorithm=CompressorAlgorithm.GREEDY
         )
@@ -271,12 +271,41 @@ class Executor:
                 )
 
                 try:
-                    trajectory = self.compressor.compress_checkpoints(
-                        checkpoints=checkpoints,
-                        start_time=timestamp,
-                        q_ref=q_approach,
+                    # Entry must be performed with a more strict tolerance
+                    entry_end = self.global_planner.path.cumulative_lengths[1]
+                    idx = next(
+                        i for i,state in enumerate(checkpoints)
+                        if np.isclose(state.s, entry_end)
+                    )
+
+                    compressor = self.compressor
+                    old_tolerance = compressor.position_tolerance
+
+                    try:
+                        compressor.position_tolerance = 0.002
+                        entry = compressor.compress_checkpoints(
+                            checkpoints=checkpoints[:idx + 1],
+                            start_time = timestamp,
+                            q_ref = q_approach,
+                            plan_checkpoints= self.plan_checkpoints
+                        )
+                    
+                    finally : 
+                        compressor.position_tolerance = old_tolerance
+                    
+                    entry_duration, q_entry_end = entry[-1]
+
+                    passage = self.compressor.compress_checkpoints(
+                        checkpoints=checkpoints[idx:],
+                        start_time=timestamp + entry_duration,
+                        q_ref=q_entry_end,
                         plan_checkpoints=self.plan_checkpoints
                     )
+
+                    trajectory = entry + [
+                        (t + entry_duration, q)
+                        for t, q in passage[1:]
+                    ]
 
                 except (ValueError, RuntimeError) as error:
                     print(f"[Planning] {error}")
@@ -368,6 +397,8 @@ class Executor:
             self
     ) -> None:
 
+        runtime_start = time.perf_counter()
+
         # Initialize
         self.global_planner.reset()
         self.last_model_timestamp = None
@@ -411,6 +442,8 @@ class Executor:
         ):
             raise RuntimeError("Robot is not ready for entry")
 
+        print(f"Approached : {time.perf_counter()}")
+        
         if time.perf_counter() > start_time:
             raise RuntimeError("Missed entry start time")
 
@@ -421,7 +454,10 @@ class Executor:
 
         print(f"Predicted duration: {trajectory[-1][0]:.3f}s")
         print(f"Actual duration: {elapsed:.3f}s")
-            
+
+        print(f"[RUNTIME] {time.perf_counter() - runtime_start}")
+        input("Press ENTER to home")
+        self.robot.soft_home()
 
     def execute(self) -> None:
         self.camera.start()
