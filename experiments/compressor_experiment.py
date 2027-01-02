@@ -35,10 +35,10 @@ def main(maze_name: str = "A"):
     )
 
     # Simulated maze motion
-    origin = np.array([0.48167059, -0.31324833])
-    offset = np.array([ 0.21350045, -0.03702107])
+    origin = np.array([0.38167059, 0.41324833])
+    offset = np.array([ 0.11350045, -0.03702107])
     omega = -0.22
-    theta0 = np.deg2rad(180)
+    theta0 = np.deg2rad(90)
 
     print(f"Experiment settings :: ")
     print(f"theta 0 : {theta0}")
@@ -54,7 +54,8 @@ def main(maze_name: str = "A"):
 
 
     global_planner = GlobalPlanner(
-        TRAJECTORIES[maze_name]
+        TRAJECTORIES[maze_name],
+        round_trip=False
     )
 
     executor = Executor(
@@ -68,6 +69,9 @@ def main(maze_name: str = "A"):
     start_time, approach_q, trajectory = executor.prepare(
         start_time=0.0
     )
+
+    print("Tolerance:", executor.compressor.position_tolerance)
+    print("Sample dt:", executor.compressor.sample_dt)
 
     phase = motion_model.theta0 + motion_model.omega * (
         start_time - motion_model.t0
@@ -86,6 +90,38 @@ def main(maze_name: str = "A"):
 
     for t, q in trajectory:
         print(f"t={t:.3f}: q={np.round(np.rad2deg(q), 2)}")
+
+    path = global_planner.path
+
+    points = np.array([
+        path.get_position(s)
+        for s in np.linspace(0, path.total_length, 2000)
+    ])
+
+    for i, ((t0, q0), (t1, q1)) in enumerate(
+        zip(trajectory, trajectory[1:])
+    ):
+        max_error = 0.0
+
+        for alpha in np.linspace(0, 1, 200):
+            t = t0 + alpha * (t1 - t0)
+            q = q0 + alpha * (q1 - q0)
+
+            hoop = robot.get_hoop_pose(q)
+            maze = motion_model.predict(start_time + t)
+
+            relative = maze.inverse() * hoop
+
+            error = np.min(
+                np.linalg.norm(
+                    points - relative.translation,
+                    axis=1
+                )
+            )
+
+            max_error = max(max_error, float(error))
+
+        print(f"Move {i + 1}: error = {max_error * 1000:.2f} mm")
 
     render_trajectory(
         robot=robot,

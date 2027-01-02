@@ -1,0 +1,8 @@
+maze,phase_deg,omega_rad_s,seed,status,path_mm,checkpoint_commands,compressed_commands,passage_s,approach_s,max_path_error_mm,start_error_mm,end_error_mm,rrt_s,compression_s,audit_s,message
+D,255.0,-0.22,0,COMPRESS_FAILED,539.5060395506825,59,,,8.056778434245208,,,,0.3855532709999352,0.23108750699998382,,RuntimeError: No valid shortcut from checkpoint 0
+D,260.0,-0.22,0,COMPRESS_FAILED,539.5060395506825,59,,,7.884610385144784,,,,0.36479395400010617,0.2699066240002139,,RuntimeError: No valid shortcut from checkpoint 0
+D,265.0,-0.22,0,COMPRESS_FAILED,539.5060395506825,59,,,7.80210004294135,,,,0.7583797139998296,0.3017856930000562,,RuntimeError: No valid shortcut from checkpoint 4
+D,270.0,-0.22,0,RRT_FAILED,539.5060395506825,,,,,,,,2.0205739509999603,,,RRT found no path
+D,275.0,-0.22,0,RRT_FAILED,539.5060395506825,,,,,,,,2.02800086000002,,,RRT found no path
+D,280.0,-0.22,0,RRT_FAILED,539.5060395506825,,,,,,,,2.0283926800000245,,,RRT found no path
+D,285.0,-0.22,0,RRT_FAILED,539.5060395506825,,,,,,,,2.0295689859999584,,,RRT found no path

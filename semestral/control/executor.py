@@ -138,7 +138,7 @@ class Executor:
     def plan_global(self, start_time : float, max_search_time : float = 2.0) -> bool:
         space = SearchSpace(
             self.global_planner.path,
-            clearance=0.003,
+            clearance=0.005,
             rotation_scale=0.135
         )
 
@@ -230,7 +230,7 @@ class Executor:
         self.search_problem = problem
         self.compressor = TrajectoryCompressor(
             robot_motion_model=self.robot_motion_model, 
-            position_tolerance=0.04, 
+            position_tolerance=0.012, 
             search_problem=problem,
             algorithm=CompressorAlgorithm.GREEDY
         )
@@ -282,7 +282,7 @@ class Executor:
                     old_tolerance = compressor.position_tolerance
 
                     try:
-                        compressor.position_tolerance = 0.002
+                        compressor.position_tolerance = 0.01
                         entry = compressor.compress_checkpoints(
                             checkpoints=checkpoints[:idx + 1],
                             start_time = timestamp,

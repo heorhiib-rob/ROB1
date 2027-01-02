@@ -32,7 +32,7 @@ class TrajectoryCompressor:
         self.algorithm = algorithm
         self.problem = search_problem
 
-        self.sample_dt = 0.2
+        self.sample_dt = 0.05
 
     def compress(
         self,
@@ -141,7 +141,7 @@ class TrajectoryCompressor:
             2,
             int(np.ceil(duration / self.sample_dt))
         )
-
+        s_prev = start.s
         for alpha in np.linspace(0.0, 1.0, n_steps + 1):
 
             q = q_start + alpha * (q_end - q_start)
@@ -166,6 +166,11 @@ class TrajectoryCompressor:
                 s_min=start.s,
                 s_max=end.s
             )
+
+            if s < s_prev - 0.001:
+                return False
+
+            s_prev = s
 
             desired_position = path.get_position(s)
 
